@@ -58,7 +58,18 @@ class Shots : Instrumentation() {
         }
     }
 
+    /** The emulator's own "isn't responding" window takes the focus, and without it nothing can be pasted. */
+    private fun clear() {
+        for (i in 0 until 5) {
+            if (act.hasWindowFocus()) return
+            sh("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
+            SystemClock.sleep(600)
+        }
+        say("  another window has the focus")
+    }
+
     private fun step(name: String, f: () -> Unit) {
+        clear()
         try {
             f()
         } catch (t: Throwable) {
@@ -288,6 +299,7 @@ class Shots : Instrumentation() {
         ui { e.setSelection(0, e.text.length) }
         ui { e.onTextContextMenuItem(android.R.id.cut) }
         check("cut everything", "", body())
+        clear()
         ui { e.onTextContextMenuItem(android.R.id.paste) }
         rest(300)
         check("paste it back", "标题\n\n> 引用\n>\n> 又\n\n```kotlin\nval a = 1\nval b\n```\n\n- [ ] 待办\n\n后", body())
