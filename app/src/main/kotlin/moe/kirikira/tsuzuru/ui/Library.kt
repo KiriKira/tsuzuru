@@ -102,6 +102,14 @@ class Library(private val act: MainActivity, private val p: Palette) : FrameLayo
 
     fun release() = Store.unwatch(reload)
 
+    /** The article open beside the list. */
+    var current: String? = null
+        set(v) {
+            if (field == v) return
+            field = v
+            for (k in 0 until list.childCount) list.getChildAt(k).invalidate()
+        }
+
     fun covers(i: Insets) {
         val side = max(0, (width - dp(760)) / 2)
         list.setPadding(side + i.left, i.top, side + i.right, max(i.bottom, i.ime) + dp(110))
@@ -240,13 +248,17 @@ class Library(private val act: MainActivity, private val p: Palette) : FrameLayo
         }
 
         override fun onDraw(c: Canvas) {
+            if (doc.id == current) {
+                stitch.paint.color = p.raised
+                c.drawRoundRect(dp(40).toFloat(), dp(6).toFloat(), width - dp(10).toFloat(), height - dp(6).toFloat(), dp(12).toFloat(), dp(12).toFloat(), stitch.paint)
+            }
             val x = dp(27).toFloat()
             val knot = dp(18) + head.textSize * .62f
             stitch.vertical(c, x, if (first) knot else 0f, if (last) knot else height.toFloat(), p.border)
             stitch.paint.color = p.desk
             c.drawCircle(x, knot, dp(7).toFloat(), stitch.paint)
-            stitch.paint.color = if (doc.pinned) p.accent else p.faint
-            c.drawCircle(x, knot, dp(if (doc.pinned) 4 else 3).toFloat(), stitch.paint)
+            stitch.paint.color = if (doc.pinned || doc.id == current) p.accent else p.faint
+            c.drawCircle(x, knot, dp(if (doc.pinned || doc.id == current) 4 else 3).toFloat(), stitch.paint)
             c.translate(dp(48).toFloat(), dp(18).toFloat())
             a!!.draw(c)
             c.translate(0f, a!!.height.toFloat())

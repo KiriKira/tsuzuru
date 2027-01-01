@@ -3,6 +3,7 @@ package moe.kirikira.tsuzuru
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
@@ -42,10 +43,62 @@ class MainActivity : Activity() {
     private var nextCode = 10
     private var cover: View? = null
     private var leftAt = 0L
+    private var shown = Configuration()
+    private var unhinge: () -> Unit = {}
 
     inner class Root : Host(this@MainActivity) {
         override var palette = Palette.of(context)
         val layers = ArrayList<Layer>()
+
+        /** Shown beside the list while no article is open. */
+        private val nothing = column(context)
+
+        override var fold: Fold? = null
+            set(v) {
+                if (field == v) return
+                field = v
+                place()
+                editor?.reshape()
+                layers.forEach { it.view.requestLayout() }
+            }
+
+        /** Width of the list when there is room for an article next to it, otherwise 0. The crease, if any, parts the two. */
+        fun listWidth(): Int {
+            fold?.let { if (it.vertical && it.at > dp(280)) return it.at }
+            return if (resources.configuration.screenWidthDp >= 800) dp(320) else 0
+        }
+
+        fun editorLeft(mode: Int = editor?.mode ?: 0) = if (Prefs.sidebar && mode != 2) listWidth() else 0
+
+        fun place() {
+            val w = listWidth()
+            fun put(v: View, left: Int, width: Int) {
+                val lp = v.layoutParams as? LayoutParams ?: return
+                if (lp.leftMargin == left && lp.width == width) return
+                lp.leftMargin = left
+                lp.width = width
+                v.layoutParams = lp
+            }
+            put(library, 0, if (w > 0) w else MATCH_PARENT)
+            editor?.let { put(it, editorLeft(), MATCH_PARENT) }
+            put(nothing, w, MATCH_PARENT)
+            nothing.visibility = if (w > 0) View.VISIBLE else View.GONE
+        }
+
+        fun furnish() {
+            nothing.removeAllViews()
+            nothing.gravity = Gravity.CENTER
+            nothing.setBackgroundColor(palette.page)
+            nothing.addView(label(context, "綴る", 30f, palette.faint), lp(WRAP_CONTENT, WRAP_CONTENT))
+            nothing.addView(label(context, "选一篇接着写，或者写新的。", 14f, palette.faint), lp(WRAP_CONTENT, WRAP_CONTENT).m(0, dp(12)))
+            addView(nothing, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            place()
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+            super.onSizeChanged(w, h, ow, oh)
+            post { place() }
+        }
 
         init {
             setOnApplyWindowInsetsListener { _, w ->
@@ -143,7 +196,10 @@ class MainActivity : Activity() {
         library = Library(this, host.palette)
         setContentView(host)
         host.addView(library, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        host.furnish()
         bars()
+        shown = Configuration(resources.configuration)
+        unhinge = Hinge.watch(this) { host.fold = it }
         if (Prefs.lock) guard()
         b?.getString("open")?.let { open(it, false) }
         if (b == null) take(intent)
@@ -158,6 +214,7 @@ class MainActivity : Activity() {
     /** Builds everything again in the new colours, sizes or shape, keeping what is open. */
     fun rebuild() {
         val open = editor?.id
+        val kept = editor?.keep()
         editor?.close()
         Store.flush()
         host.layers.toList().forEach { host.pop(it) }
@@ -167,15 +224,30 @@ class MainActivity : Activity() {
         host.palette = Palette.of(this)
         library = Library(this, host.palette)
         host.addView(library, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        host.furnish()
         bars()
         open?.let { open(it, false) }
+        kept?.let { editor?.resume(it) }
         host.spread()
         cover?.let { host.addView(it) }
     }
 
     override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c)
-        rebuild()
+        val what = c.diff(shown)
+        val night = c.uiMode and Configuration.UI_MODE_NIGHT_MASK != shown.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        shown = Configuration(c)
+        // Folding, turning or resizing only moves things; whatever is open stays as it is.
+        if (night || what and (ActivityInfo.CONFIG_DENSITY or ActivityInfo.CONFIG_FONT_SCALE or ActivityInfo.CONFIG_LOCALE or ActivityInfo.CONFIG_LAYOUT_DIRECTION) != 0) rebuild() else {
+            host.place()
+            editor?.reshape()
+            host.spread()
+        }
+    }
+
+    override fun onDestroy() {
+        unhinge()
+        super.onDestroy()
     }
 
     override fun onSaveInstanceState(o: Bundle) {
@@ -211,8 +283,15 @@ class MainActivity : Activity() {
         editor = e
         host.hideKeyboard()
         host.push(e)
+        host.place()
         e.covers()
+        library.current = id
         if (!animate) return
+        if (host.editorLeft() > 0) {
+            e.alpha = 0f
+            e.animate().alpha(1f).setDuration(160).setInterpolator(EASE).start()
+            return
+        }
         e.translationX = host.width * .22f
         e.alpha = 0f
         e.animate().translationX(0f).alpha(1f).setDuration(280).setInterpolator(EASE).withLayer().start()
@@ -227,6 +306,7 @@ class MainActivity : Activity() {
         host.hideKeyboard()
         e.close()
         if (e.isBlank()) Store.purge(e.id)
+        library.current = null
         library.animate().translationX(0f).setDuration(240).setInterpolator(EASE).start()
         if (!animate) {
             host.pop(e)

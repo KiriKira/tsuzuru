@@ -90,7 +90,11 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
     private val tools = row(act)
     private val count = label(act, "", 12f, p.faint)
     private val thread = Thread()
+
+    /** Keeps the clock readable when the top bar is away. */
+    private val shade = View(act).apply { setBackgroundColor(p.page and 0xFFFFFF or (0xEB shl 24)) }
     private var find: FindBar? = null
+    private lateinit var corner: ImageView
     private lateinit var undoIcon: View
     private lateinit var redoIcon: View
 
@@ -186,11 +190,13 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             })
         }
 
-        segments = Segments(act, p, listOf(R.drawable.ic_rich, R.drawable.ic_source, if (wide()) R.drawable.ic_splitside else R.drawable.ic_split), mode, listOf("写作", "Markdown", "分屏")) { switch(it) }
+        segments = Segments(act, p, listOf(R.drawable.ic_rich, R.drawable.ic_source, if (side()) R.drawable.ic_splitside else R.drawable.ic_split), mode, listOf("写作", "Markdown", "分屏")) { switch(it) }
+        addView(shade, LayoutParams(MATCH_PARENT, 0))
         head = topBar()
         addView(head, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         bar = toolbar()
         addView(bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        count.setPadding(dp(8), dp(2), dp(8), dp(2))
         addView(count, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END))
 
         for (e in listOf(rich, source)) {
@@ -240,7 +246,98 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         }
     }
 
-    private fun wide() = resources.configuration.screenWidthDp >= 600
+    /** What this screen has to itself, which is less than the window when the list stands beside it. */
+    private var span = 0
+
+    private fun wide() = (if (span > 0) span / act.d else resources.configuration.screenWidthDp - act.host.editorLeft(mode) / act.d) >= 600
+
+    /** Whether the two editors stand side by side rather than one above the other. */
+    private fun side() = host.fold?.vertical ?: wide()
+
+    private class Hold(val at: Int, val y: Float, val top: Boolean)
+
+    private var hold: Hold? = null
+
+    /** True while [switch] looks after the place itself. */
+    private var switching = false
+
+    override fun onMeasure(ws: Int, hs: Int) {
+        val w = MeasureSpec.getSize(ws)
+        if (span > 0 && w != span && !loading) {
+            grab()
+            span = w
+            post { reshape() }
+        }
+        span = w
+        super.onMeasure(ws, hs)
+    }
+
+    /** The window became wider, narrower or half folded. Nothing is opened again, so nothing is lost. */
+    fun reshape() {
+        grab()
+        segments.icon(2, if (side()) R.drawable.ic_splitside else R.drawable.ic_split)
+        corner()
+        val s = RichStyle.of(act)
+        if (s.wide != rich.rich.style.wide) {
+            commit()
+            loading = true
+            rich.apply(s)
+            loading = false
+        }
+        split.requestLayout()
+        covers()
+    }
+
+    private val keepPlace = ViewTreeObserver.OnPreDrawListener {
+        settleAt()
+        true
+    }
+    private val letGo = Runnable {
+        hold = null
+        viewTreeObserver.removeOnPreDrawListener(keepPlace)
+    }
+
+    /**
+     * Remembers what is being read, before the text is laid out to a new width. Pictures, the list and
+     * the bars each settle in their own time, so the place is kept on every frame until all have.
+     */
+    private fun grab() {
+        if (switching || !isAttachedToWindow) return
+        if (hold == null) {
+            val at = pane.anchor().first
+            hold = Hold(at, (pane.screenY(at) ?: return) - pane.coverTop, pane.scrollY == 0)
+            viewTreeObserver.addOnPreDrawListener(keepPlace)
+        }
+        removeCallbacks(letGo)
+        postDelayed(letGo, 700)
+    }
+
+    private fun settleAt() {
+        val h = hold ?: return
+        if (pane.touching) {
+            hold = null
+            return
+        }
+        if (h.top) pane.scrollTo(0, 0) else pane.putAt(h.at, h.y + pane.coverTop)
+        if (active.hasFocus()) pane.follow(false)
+        if (mode == 2) syncScroll(pane, other)
+        thread.update()
+    }
+
+    /** What outlives this screen when it has to be built again. */
+    class Kept internal constructor(internal val undo: List<Any>, internal val redo: List<Any>, internal val typing: Boolean)
+
+    fun keep(): Kept {
+        commit()
+        return Kept(undo.toList(), redo.toList(), active.hasFocus())
+    }
+
+    fun resume(k: Kept) {
+        k.undo.forEach { undo += it as Step }
+        k.redo.forEach { redo += it as Step }
+        lights()
+        if (k.typing && !reading) post { focus(active) }
+    }
 
     private fun onLaidOut(f: () -> Unit) {
         viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
@@ -258,7 +355,17 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
     private fun topBar() = row(act) {
         setBackgroundColor(p.page)
         isClickable = true
-        addView(icon(act, R.drawable.ic_back, "返回", p) { act.leave() })
+        corner = icon(act, R.drawable.ic_back, "返回", p) {
+            if (act.host.listWidth() == 0) act.leave() else if (mode == 2) {
+                Prefs.sidebar = true
+                switch(0)
+            } else {
+                Prefs.sidebar = !Prefs.sidebar
+                act.host.place()
+            }
+        }
+        corner()
+        addView(corner)
         addView(View(act), lp(0, 1, 1f))
         undoIcon = icon(act, R.drawable.ic_undo, "撤销", p, 40) { undo() }
         redoIcon = icon(act, R.drawable.ic_redo, "重做", p, 40) { redo() }
@@ -267,6 +374,14 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         addView(undoIcon)
         addView(redoIcon)
         addView(icon(act, R.drawable.ic_more, "更多", p) { act.editorMenu(this@Editor) })
+    }
+
+    /** Beside the list there is nowhere to go back to, so the corner shows and hides the list instead. */
+    private fun corner() {
+        val beside = act.host.listWidth() > 0
+        corner.setImageResource(if (beside) R.drawable.ic_sidebar else R.drawable.ic_back)
+        corner.contentDescription = if (beside) "文章列表" else "返回"
+        corner.tooltipText = corner.contentDescription
     }
 
     private fun tool(res: Int, name: String, on: () -> Boolean = { false }, f: () -> Unit) {
@@ -361,7 +476,17 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             setWillNotDraw(false)
         }
 
-        private fun side() = wide()
+        /** The first editor's share. The crease decides while the phone is half folded; typing gives the active one more. */
+        private fun share(from: Int, room: Int): Float {
+            val f = host.fold
+            val lay = this@Editor.layoutParams as? MarginLayoutParams
+            val typing = host.insets.ime > host.insets.bottom
+            return when {
+                f != null && f.vertical == side() && !(typing && !f.vertical) -> ((f.at - (if (f.vertical) lay?.leftMargin ?: 0 else 0) - from) / max(1f, room.toFloat())).coerceIn(.22f, .78f)
+                !side() && typing && room < dp(440) -> if (active === rich) .64f else .36f
+                else -> ratio
+            }
+        }
 
         override fun onMeasure(ws: Int, hs: Int) {
             val w = MeasureSpec.getSize(ws)
@@ -369,12 +494,13 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             setMeasuredDimension(w, h)
             val both = mode == 2
             val usable = h - if (both && !side()) max(host.insets.ime, host.insets.bottom) + (if (bar.visibility == VISIBLE) bar.measuredHeight else 0) + head.measuredHeight else 0
+            val part = if (!both) 1f else if (side()) share(0, w) else share(head.measuredHeight, usable)
             for (v in listOf(richPane, sourcePane)) {
                 if (v.visibility == GONE) continue
-                val f = if (v === richPane) ratio else 1 - ratio
+                val f = if (v === richPane) part else 1 - part
                 val cw = if (both && side()) (w * f).toInt() else w
                 val ch = if (both && !side()) (usable * f).toInt() else h
-                val pad = max(dp(if (wide()) 32 else 20), (cw - dp(740)) / 2)
+                val pad = max(dp(if (cw >= dp(420)) 32 else 20), (cw - dp(740)) / 2)
                 if (v.edit.paddingLeft != pad) {
                     v.pad(pad)
                     if (title.parent === v.getChildAt(0)) title.setPadding(pad, dp(10), pad, 0)
@@ -383,7 +509,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             }
         }
 
-        private val edge get() = if (side()) (width * ratio).toInt() else richPane.bottom
+        private val edge get() = if (side()) richPane.right else richPane.bottom
 
         override fun onLayout(ch: Boolean, l: Int, t: Int, r: Int, b: Int) {
             val y0 = if (mode == 2 && !side()) head.measuredHeight else 0
@@ -441,6 +567,8 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         for (v in listOf(richPane, sourcePane)) if (v.parent == null) split.addView(v)
         richPane.visibility = if (mode == 1) GONE else VISIBLE
         sourcePane.visibility = if (mode == 0) GONE else VISIBLE
+        // The text runs on beneath the word count, so it sits on a scrap of the same paper.
+        count.background = rounded((if (mode == 2) p.desk else p.page) and 0xFFFFFF or (0xEB shl 24), dp(10).toFloat())
         val first = if (mode == 1) sourcePane else richPane
         val column = first.getChildAt(0) as LinearLayout
         if (title.parent !== column) {
@@ -452,13 +580,19 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         covers()
     }
 
+    private var tight = false
     private val barHeight get() = if (bar.visibility == VISIBLE) bar.height else 0
 
     /** Called on every frame of the keyboard animation. */
     fun covers() {
         val i = host.insets
         val low = max(i.ime, i.bottom)
-        head.setPadding(dp(6) + i.left, i.top + dp(4), dp(6) + i.right, dp(4))
+        val left = if ((layoutParams as? MarginLayoutParams)?.leftMargin ?: 0 > 0) 0 else i.left
+        if (shade.layoutParams.height != i.top) {
+            shade.layoutParams.height = i.top
+            shade.requestLayout()
+        }
+        head.setPadding(dp(6) + left, i.top + dp(4), dp(6) + i.right, dp(4))
         val keys = i.ime > i.bottom && !reading
         val show = keys && !title.hasFocus()
         if ((bar.visibility == VISIBLE) != show) {
@@ -466,12 +600,18 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             if (mode == 2) split.requestLayout()
         }
         bar.translationY = -low.toFloat()
-        count.translationY = -low - dp(12).toFloat()
-        count.translationX = -dp(20).toFloat()
+        count.translationY = -low - dp(10).toFloat()
+        count.translationX = -dp(12).toFloat()
         count.visibility = if (keys || find != null) GONE else VISIBLE
         find?.translationY = 0f
-        val lid = (if (head.height > 0) head.height else dp(46) + i.top) + (find?.height ?: 0)
-        val stacked = mode == 2 && !wide()
+        // Unfolded and typing, little height is left: the top bar makes room and comes back on scrolling up.
+        val short = keys && find == null && !(mode == 2 && !side()) && height > 0 && height - i.ime < dp(450)
+        if (short != tight) {
+            tight = short
+            head.animate().translationY(if (short) -head.height.toFloat() else 0f).setDuration(180).setInterpolator(EASE).start()
+        }
+        val lid = if (short) i.top else (if (head.height > 0) head.height else dp(46) + i.top) + (find?.height ?: 0)
+        val stacked = mode == 2 && !side()
         for (v in listOf(richPane, sourcePane)) {
             val ct = if (stacked) 0 else lid
             val cb = if (stacked) 0 else low + barHeight
@@ -489,7 +629,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
     }
 
     private fun scrolled(pn: Pane, dy: Int, user: Boolean) {
-        if (mode != 2 || wide()) {
+        if (mode != 2 || side()) {
             if (find == null && pn === pane) {
                 val max = head.height.toFloat()
                 head.translationY = if (pn.scrollY < head.height) 0f else if (user) (head.translationY - dy).coerceIn(-max, 0f) else head.translationY
@@ -752,6 +892,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         commit()
         active = e
         caret = caretInSource()
+        if (mode == 2) split.requestLayout()
         lights()
     }
 
@@ -767,6 +908,8 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         val at = if (active === source) own else toSource(own)
         val y = from.screenY(own)?.plus(from.top) ?: 0f
         mode = to
+        switching = true
+        act.host.place()
         if (segments.selected != to) segments.select(to)
         val next = if (to == 0) rich else if (to == 1) source else active
         refresh()
@@ -776,10 +919,11 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         split.requestLayout()
         if (typing) next.requestFocus() else if (naming) title.requestFocus()
         next.setSelection(toView(next, if (typing) at else min(caret, body.length)))
-        head.animate().translationY(0f).setDuration(160).start()
+        if (!tight) head.animate().translationY(0f).setDuration(160).start()
         onLaidOut {
             if (top && !typing) pane.scrollTo(0, 0) else pane.putAt(toView(next, at), y - pane.top)
             if (to == 2) syncScroll(pane, other)
+            switching = false
             covers()
             thread.update()
         }

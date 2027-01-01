@@ -38,9 +38,11 @@ class Shots : Instrumentation() {
     private lateinit var out: File
     private val report = StringBuilder()
     private var failed = 0
+    private var only: String? = null
 
     override fun onCreate(args: Bundle?) {
         super.onCreate(args)
+        only = args?.getString("only")
         start()
     }
 
@@ -69,6 +71,20 @@ class Shots : Instrumentation() {
         var r: Result<T>? = null
         runOnMainSync { r = runCatching(f) }
         return r!!.getOrThrow()
+    }
+
+    /** The emulator's keyboard is slow to come back after the screen changes, and sometimes misses the first call. */
+    private fun keys() {
+        val ime = android.view.WindowInsets.Type.ime()
+        var up = false
+        for (i in 0 until 12) {
+            SystemClock.sleep(1000)
+            ui { up = act.window.decorView.rootWindowInsets.isVisible(ime) }
+            if (up) break
+            ui { act.window.insetsController!!.show(ime) }
+        }
+        check("keyboard is up", true, up)
+        rest(1500)
     }
 
     private fun rest(ms: Long = 700) {
@@ -155,21 +171,23 @@ class Shots : Instrumentation() {
         }
         act = startActivitySync(Intent(targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         rest(1500)
-        step("empty") { shot("00-empty") }
-        // The real keyboard would answer the edits made here with some of its own.
-        val keyboard = sh("settings get secure default_input_method").trim()
-        sh("ime disable $keyboard")
-        rest()
-        step("typing", ::typing)
-        step("composing", ::composing)
-        step("structure", ::structure)
-        step("sourceTyping", ::sourceTyping)
-        step("undo", ::undoing)
-        step("fuzz", ::fuzz)
-        sh("ime enable $keyboard")
-        sh("ime set $keyboard")
-        rest()
-        step("gallery", ::gallery)
+        if (only == "fold") step("fold", ::fold) else {
+            step("empty") { shot("00-empty") }
+            // The real keyboard would answer the edits made here with some of its own.
+            val keyboard = sh("settings get secure default_input_method").trim()
+            sh("ime disable $keyboard")
+            rest()
+            step("typing", ::typing)
+            step("composing", ::composing)
+            step("structure", ::structure)
+            step("sourceTyping", ::sourceTyping)
+            step("undo", ::undoing)
+            step("fuzz", ::fuzz)
+            sh("ime enable $keyboard")
+            sh("ime set $keyboard")
+            rest()
+            step("gallery", ::gallery)
+        }
         File(out, "report.txt").writeText(report.toString())
         finish(if (failed == 0) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {
             putString("stream", "\n$report\n${if (failed == 0) "OK" else "FAILURES: $failed"}\n")
@@ -550,6 +568,145 @@ class Shots : Instrumentation() {
         sh("wm size reset")
         sh("wm density reset")
         rest(1500)
+    }
+
+    /** Folding and unfolding with an article open, on an emulated foldable. */
+    private fun fold() {
+        val states = sh("cmd device_state print-states")
+        say(states.trim().lines().joinToString("\n") { "  $it" }.take(900))
+        fun id(vararg names: String) = names.firstNotNullOfOrNull { n -> Regex("identifier=(\\d+), name='$n'").find(states)?.groupValues?.get(1) }
+        val closed = id("CLOSED")
+        val half = id("HALF_OPENED", "HALF_CLOSED")
+        val open = id("OPENED", "OPEN")
+        say("  closed $closed, half $half, open $open")
+        fun state(n: String?) {
+            sh("cmd device_state state $n")
+            sh("input keyevent KEYCODE_WAKEUP")
+            sh("wm dismiss-keyguard")
+            rest(3500)
+        }
+        fun size() = ui { act.window.decorView.let { "${it.width}x${it.height}, ${act.resources.configuration.screenWidthDp}x${act.resources.configuration.screenHeightDp} dp" } }
+        fun top() = ui { look(act.window.decorView, Pane::class.java).let { it as Pane }.let { p -> p.edit.text.substring(p.anchor().first).take(8).replace('\n', ' ') } }
+
+        state(open)
+        say("  unfolded: ${size()}")
+        val sea = photo(1600, 1000, 0xFF7FA7C4.toInt(), 0xFFF2C9A5.toInt())
+        val tall = photo(900, 1300, 0xFF31475E.toInt(), 0xFFB5838D.toInt())
+        for (t in listOf("别惦记你那 All In BOOM 了，来用容器跑软路由吧" to "把软路由塞进容器以后，升级、回滚和备份都变成了一条命令。", "2025 年终结算（上）" to "今年读了一些书，走了一些路，也终于把拖了三年的博客重构写完了。")) {
+            open(Store.newArticle(t.first, t.second + "\n"))
+            ui { act.leave(false) }
+            rest()
+        }
+        shot("70-unfolded-library")
+        open(SAMPLE.replace("SEA", sea).replace("TALL", tall))
+        rest(1200)
+        shot("71-unfolded-article")
+        val same = ui { act.editor }
+        val e = find<RichEdit>()!!
+        val k = ime(e)
+        ui { e.setSelection(e.text.indexOf("清晨")) }
+        k.type("叠")
+        ui { act.host.hideKeyboard() }
+        ui { act.window.decorView.clearFocus() }
+        rest()
+        find<Pane>()!!.let { ui { it.scrollTo(0, (it.height * 1.1f).toInt()) } }
+        rest()
+        val was = top()
+        state(closed)
+        say("  folded: ${size()}")
+        shot("72-folded-article")
+        check("same place after folding", was, top())
+        check("same screen after folding", true, ui { act.editor === same })
+        state(open)
+        shot("73-unfolded-again")
+        check("same place after unfolding", was, top())
+        ui { e.onTextContextMenuItem(android.R.id.undo) }
+        check("undo survives folding", true, body().startsWith("清晨"))
+
+        if (half != null) {
+            state(half)
+            say("  half folded: ${ui { act.host.fold }}")
+            check("crease is known", true, ui { act.host.fold != null })
+            shot("74-half-list")
+            ui { act.editor!!.switch(2) }
+            rest(1000)
+            shot("75-half-split")
+            ui { act.export(act.editor!!.content()) }
+            rest(1000)
+            shot("76-half-sheet")
+            ui { act.host.layers.last().back() }
+            rest()
+            ui { act.editor!!.switch(0) }
+            rest()
+            state(open)
+        }
+
+        // Galaxy Z Fold8, unfolded.
+        sh("wm size 2448x1848")
+        sh("wm density 420")
+        rest(3500)
+        say("  Fold8 inner: ${size()}")
+        find<Pane>()!!.let { ui { it.scrollTo(0, 0) } }
+        rest()
+        shot("80-fold8-article")
+        ui {
+            val x = act.editor!!
+            x.switch(2)
+        }
+        rest(1000)
+        shot("81-fold8-split")
+        ui { act.editor!!.switch(0) }
+        rest(1000)
+        find<RichEdit>()!!.let { x ->
+            ui {
+                x.requestFocus()
+                x.setSelection(x.text.indexOf("灵感") + 2)
+                act.window.insetsController!!.show(android.view.WindowInsets.Type.ime())
+            }
+        }
+        keys()
+        shot("82-fold8-keyboard")
+        ui { act.host.hideKeyboard() }
+        rest(1000)
+        ui { act.hostSettings() }
+        rest(900)
+        shot("83-fold8-sheet")
+        // Standing like a laptop: the crease runs across.
+        sh("wm size 1848x2448")
+        rest(3500)
+        check("sheet stays open when turned", true, ui { act.host.layers.size == 2 })
+        ui { act.host.layers.last().back() }
+        rest()
+        ui { act.editor!!.switch(2) }
+        ui { act.host.fold = moe.kirikira.tsuzuru.ui.Fold(1224, false) }
+        rest(1200)
+        shot("84-fold8-laptop")
+        ui { act.host.fold = null }
+        // Its cover.
+        sh("wm size 1248x1972")
+        rest(3500)
+        say("  Fold8 cover: ${size()}")
+        shot("85-fold8-cover-split")
+        ui { act.editor!!.switch(0) }
+        rest(1000)
+        find<RichEdit>()!!.let { x ->
+            ui {
+                x.requestFocus()
+                x.setSelection(x.text.indexOf("灵感") + 2)
+                act.window.insetsController!!.show(android.view.WindowInsets.Type.ime())
+            }
+        }
+        keys()
+        shot("86-fold8-cover-keyboard")
+        // Half of the inner screen, next to another app.
+        sh("wm size 1214x1848")
+        rest(3500)
+        say("  half a Fold8: ${size()}")
+        shot("87-fold8-half-window")
+        sh("wm size reset")
+        sh("wm density reset")
+        sh("cmd device_state state reset")
+        rest(1000)
     }
 
     /** A long article: how long opening, a keystroke and a fling take. */

@@ -42,6 +42,9 @@ object Prefs {
     var shrink by bool(true)
     var wifiOnly by bool(false)
 
+    /** The list of articles beside the open one, where there is room for both. */
+    var sidebar by bool(true)
+
     /** One per line, `name=text`; `{|}` is where the caret ends up. */
     var snippets by str("日期={yyyy-MM-dd}\n时间={HH:mm}\n「」=「{|}」\n折叠=<details>\\n<summary>{|}</summary>\\n\\n\\n\\n</details>")
 
