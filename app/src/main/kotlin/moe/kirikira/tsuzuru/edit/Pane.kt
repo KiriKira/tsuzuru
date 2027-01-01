@@ -174,7 +174,8 @@ class Pane(context: Context, val edit: BaseEdit) : ScrollView(context) {
      * real one keeps to the nearest place between two letters, where the floating one comes down in the end.
      */
     fun drift(dx: Float, dy: Float, down: Boolean) {
-        if (afloat == null && !down) return
+        // A flick may be told at once when the keyboard was busy: how far it went, and that it is over.
+        if (afloat == null && !down && dx == 0f && dy == 0f) return
         val at = afloat ?: edit.caretRect()?.let { PointF(it.left, it.centerY()) } ?: return
         mover?.cancel()
         // Beside a short line it does not have to come all the way back first.

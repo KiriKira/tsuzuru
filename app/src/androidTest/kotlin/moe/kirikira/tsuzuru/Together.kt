@@ -215,10 +215,12 @@ class Together : Instrumentation() {
 
     private class Frame(val t: Long, val at: Int, val x: Float, val y: Float, val scroll: Int)
 
+    private fun pane(e: BaseEdit) = ui { var p = e.parent; while (p !is Pane) p = p.parent; p }
+
     /** Where the caret was on every frame while [f] ran. */
     private fun watch(e: BaseEdit, f: () -> Unit): List<Frame> {
         val v = ArrayList<Frame>()
-        val pane = ui { var p = e.parent; while (p !is Pane) p = p.parent; p }
+        val pane = pane(e)
         val caret = ui { (e.parent as ViewGroup).let { it.getChildAt(it.childCount - 1) } }
         var on = true
         val cb = object : Choreographer.FrameCallback {
@@ -311,10 +313,19 @@ class Together : Instrumentation() {
         check("$n down twice", l + 1, line(e))
 
         put(e, mid)
-        var v = watch(e) { pull(-60, 0, 900) }
+        // What the keyboard has no time for comes later, but it comes.
+        var v = watch(e) {
+            pull(-60, 0, 900)
+            until { sel(e).second < mid - 2 }
+        }
         trace("slide left", v)
         check("$n slide left only goes left", true, v.zipWithNext().all { (a, b) -> b.at <= a.at } && v.last().at < mid - 2)
-        v = watch(e) { pull(0, 70, 1200) }
+        rest(300)
+        val left = sel(e).second
+        v = watch(e) {
+            pull(0, 70, 1200)
+            until { sel(e).second > left }
+        }
         trace("slide down", v)
         check("$n slide down only goes down", true, v.zipWithNext().all { (a, b) -> b.at >= a.at } && v.last().at > v.first().at)
 
@@ -328,6 +339,11 @@ class Together : Instrumentation() {
         say("   carried right: moved on $moving of ${v.size} frames, at most ${most.toInt()} px at once, to ${sel(e)}")
         check("$n stays on its line when carried along it", true, v.all { it.y > v[0].y - d * 4 && it.y < v[0].y + d * 4 })
         rest(600)
+        // All of it at once, as a busy keyboard tells it.
+        put(e, mid)
+        pane(e).let { ui { it.drift(60f, 0f, false) } }
+        rest(300)
+        check("$n a flick told at once counts", true, sel(e).let { it.first == it.second && it.second > mid })
         finger(MotionEvent.ACTION_DOWN, px, py)
         for (i in 1..20) {
             rest(12)
