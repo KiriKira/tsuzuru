@@ -153,8 +153,14 @@ class Together : Instrumentation() {
         val y = keyboardTop() + d * 120
         tap(x, y, 90)
         tap(x, y, 900)
-        pad = inKeyboard(padNames) ?: return false
-        return true
+        // It takes its place with an animation.
+        for (i in 1..20) {
+            val r = inKeyboard(padNames) ?: return false
+            if (r == pad) return true
+            pad = r
+            rest(200)
+        }
+        return false
     }
 
     /** One tap at a place of the touchpad, as parts of its size. */
@@ -162,6 +168,17 @@ class Together : Instrumentation() {
     private fun twice(x: Float, y: Float) {
         poke(x, y, 50)
         poke(x, y, 900)
+    }
+
+    /** The same from [from], where it should lead to [want]. A slow emulator may pull the two taps apart, so it gets three tries. */
+    private fun leap(name: String, e: BaseEdit, from: Int, x: Float, y: Float, want: Int) {
+        for (i in 1..3) {
+            put(e, from)
+            twice(x, y)
+            if (sel(e).second == want) break
+            say("   $name: ${sel(e)} at try $i")
+        }
+        check(name, want, sel(e).second)
     }
 
     /** Pulls from the middle by [dx], [dy] dp and stays there for [ms]. */
@@ -302,18 +319,13 @@ class Together : Instrumentation() {
         trace("slide right over everything", v)
         check("$n slide right only goes right", true, v.zipWithNext().all { (a, b) -> b.at >= a.at })
 
-        put(e, mid)
-        twice(.07f, .07f)
-        check("$n leap to the start", 0, sel(e).second)
-        twice(.93f, .93f)
-        check("$n leap to the end", end, sel(e).second)
+        leap("$n leap to the start", e, mid, .07f, .07f, 0)
+        leap("$n leap to the end", e, mid, .93f, .93f, end)
         put(e, mid)
         val k = line(e)
-        twice(.04f, .5f)
-        check("$n start of the line", ui { e.layout.getLineStart(k) }, sel(e).second)
-        put(e, mid)
-        twice(.96f, .5f)
-        say("   end of the line: ${sel(e)} of ${ui { e.layout.getLineStart(k) to e.layout.getLineEnd(k) }}")
+        leap("$n start of the line", e, mid, .04f, .5f, ui { e.layout.getLineStart(k) })
+        // The last place that is still on this line.
+        leap("$n end of the line", e, mid, .96f, .5f, ui { e.layout.getLineEnd(k) } - 1)
 
         val s = text.indexOf("我们沿着")
         put(e, s + 3)
@@ -352,6 +364,8 @@ class Together : Instrumentation() {
         put("enter", 622 to 667)
         put("undo", 74 to 479)
         put("redo", 197 to 479)
+        // Comes up after deleting.
+        put("back", 601 to 480)
     }
 
     private fun at(k: String) = keys.getValue(k).let { (x, y) -> act.window.decorView.width * x / 666.7f to act.window.decorView.height * y / 740f }
@@ -417,6 +431,10 @@ class Together : Instrumentation() {
         shot("t-heading")
         key("undo", 900)
         check("undo makes it a heading again", typed, body())
+        put(b, 0)
+        key("del", 900)
+        key("back", 900)
+        check("so does the button to take it back", typed, body())
 
         // The space bar moves the caret, the delete key deletes as far as it is pulled.
         put(b, ui { b.text.indexOf("在这里") })
@@ -437,6 +455,24 @@ class Together : Instrumentation() {
         check("the delete key deletes", true, body().length < typed.length)
         key("undo", 900)
         check("undo brings it back", typed, body())
+        key("redo", 900)
+        key("undo", 900)
+        ui {
+            b.setSelection(b.text.indexOf("文字"), b.text.indexOf("文字") + 2)
+            b.toggle(Mark.Bold)
+        }
+        put(b, ui { b.text.indexOf("在这里") })
+        drag(dx, dy, dx - 70 * d, dy, 400, 200)
+        rest(900)
+        say("   pulled over bold letters: ${body().replace("\n\n", " / ")}")
+        key("back", 900)
+        check("the button brings them back in bold", bold, body())
+        // Key by key, with pauses.
+        put(b, ui { b.text.indexOf("在这里") })
+        for (i in 1..3) key("del", 700)
+        say("   three deleted: ${body().replace("\n\n", " / ")}")
+        key("back", 900)
+        check("the button brings back what was deleted in a row", bold, body())
         ui { act.leave(false) }
         rest(500)
     }
