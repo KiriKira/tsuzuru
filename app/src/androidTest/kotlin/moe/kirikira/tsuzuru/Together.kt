@@ -442,6 +442,11 @@ class Together : Instrumentation() {
         rest(500)
         val bold = body()
         say("   ${bold.replace("\n\n", " / ")}")
+        // While something is selected the keyboard offers what can be done with it where the tools were.
+        shot("t-selected")
+        put(b, ui { b.selectionEnd })
+        rest(600)
+        shot("t-bold")
         key("undo", 900)
         check("undo takes only the bold back", typed, body())
         check("and stays there", ui { b.text.indexOf("文字") } + 2, sel(b).second)
@@ -485,7 +490,9 @@ class Together : Instrumentation() {
             b.setSelection(b.text.indexOf("文字"), b.text.indexOf("文字") + 2)
             b.toggle(Mark.Bold)
         }
+        rest(500)
         put(b, ui { b.text.indexOf("在这里") })
+        rest(600)
         drag(dx, dy, dx - 70 * d, dy, 400, 200)
         rest(900)
         say("   pulled over bold letters: ${body().replace("\n\n", " / ")}")
