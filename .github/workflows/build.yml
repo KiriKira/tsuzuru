@@ -11,7 +11,7 @@ on:
         default: false
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}${{ inputs.publish && '-publish' || '' }}
   cancel-in-progress: true
 
 permissions:
