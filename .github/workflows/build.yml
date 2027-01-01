@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 发布 app/build.gradle.kts 里写的版本
+        type: boolean
+        default: false
 
 concurrency:
   group: build-${{ github.ref }}
@@ -12,17 +17,24 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  PUBLISH: ${{ inputs.publish || false }}
+
 jobs:
   preflight:
-    if: github.ref_type == 'tag'
+    if: inputs.publish
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           fail() { echo "::error::$1"; exit 1; }
-          grep -q "^val version = \"${GITHUB_REF_NAME#v}\"$" app/build.gradle.kts || fail "app/build.gradle.kts 里的版本号不是 ${GITHUB_REF_NAME#v}"
+          V=$(sed -n 's/^val version = "\(.*\)"$/\1/p' app/build.gradle.kts)
+          [ "$GITHUB_REF" = refs/heads/main ] || fail "只能从 main 发布"
+          [ -n "$V" ] || fail "app/build.gradle.kts 里没有版本号"
+          ! gh release view "v$V" > /dev/null 2>&1 || fail "v$V 已经发布过，请先改 app/build.gradle.kts 里的版本号"
           [ -n "$SIGNING_KEY" ] || fail "请先在 Settings → Secrets and variables → Actions 添加 SIGNING_KEY，内容见 scripts/signing-key.sh"
           scripts/signing-key.sh "$RUNNER_TEMP" && keytool -list -keystore "$RUNNER_TEMP/k.jks" -storepass:file "$RUNNER_TEMP/k.pass" | grep -q PrivateKeyEntry || fail "SIGNING_KEY 打不开，可能没有粘贴完整"
 
@@ -96,7 +108,9 @@ jobs:
       - env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then APK=tsuzuru-${GITHUB_REF_NAME#v}.apk; else APK=tsuzuru-preview-$GITHUB_RUN_NUMBER.apk; fi
+          V=$(sed -n 's/^val version = "\(.*\)"$/\1/p' app/build.gradle.kts)
+          echo "V=$V" >> "$GITHUB_ENV"
+          if [ "$PUBLISH" = true ]; then APK=tsuzuru-$V.apk; else APK=tsuzuru-preview-$GITHUB_RUN_NUMBER.apk; fi
           echo "APK=$APK" >> "$GITHUB_ENV"
           if [ -n "$SIGNING_KEY" ]; then
             scripts/signing-key.sh "$RUNNER_TEMP"
@@ -110,10 +124,10 @@ jobs:
         with:
           name: tsuzuru-apk
           path: ${{ env.APK }}
-      - if: github.ref_type == 'tag'
+      - if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sed "s/{version}/${GITHUB_REF_NAME#v}/g" docs/releases/next.md > next.md
+          sed "s/{version}/$V/g" docs/releases/next.md > next.md
           { tail -n +2 next.md; printf '\nSHA-256 `%s`\n' "$(sha256sum "$APK" | cut -d' ' -f1)"; } > notes.md
-          gh release create "$GITHUB_REF_NAME" "$APK" --verify-tag --title "$(head -1 next.md | sed 's/^# //')" --notes-file notes.md
+          gh release create "v$V" "$APK" --target "$GITHUB_SHA" --title "$(head -1 next.md | sed 's/^# //')" --notes-file notes.md

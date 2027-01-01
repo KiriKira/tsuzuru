@@ -3,7 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-/** The next release. A tag v0.1.0 builds exactly this; anything else is a preview of it. */
+/** The next release. Publishing builds exactly this; anything else is a preview of it. */
 val version = "0.1.0"
 val ci = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
 
@@ -16,7 +16,7 @@ android {
         minSdk = 30
         targetSdk = 36
         versionCode = ci
-        versionName = if (System.getenv("GITHUB_REF") == "refs/tags/v$version") version else "$version-preview.$ci"
+        versionName = if (System.getenv("PUBLISH") == "true") version else "$version-preview.$ci"
         // -Pdevice=Together types on the keyboard app instead, see .github/keyboard.sh.
         testInstrumentationRunner = "moe.kirikira.tsuzuru." + (findProperty("device") ?: "Shots")
     }

@@ -47,6 +47,6 @@ docs/SYNC.md   云同步和发布的设计
 ## 发布
 
 1. 改 `app/build.gradle.kts` 里的 `version` 和发布说明 `docs/releases/next.md`。
-2. 推送标签 `v<版本号>`。测试全部通过后，GitHub Actions 会用仓库的 `SIGNING_KEY` 签名并发布，密钥的格式见 `scripts/signing-key.sh`。
+2. 在 [Actions](https://github.com/KiriKira/tsuzuru/actions/workflows/build.yml) 里点 Run workflow，勾上「发布」。测试全部通过后，会用仓库的 `SIGNING_KEY` 签名并发布，密钥的格式见 `scripts/signing-key.sh`。
 
 `app/preview.keystore` 是公开的预览密钥，只用来测试。正式版带有从它换到私有密钥的证明，所以能覆盖安装早期的试用包，反过来不行。
