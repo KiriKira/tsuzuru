@@ -932,9 +932,13 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
     }
 
     private fun received(c: ContentInfo): ContentInfo? {
-        val (pics, rest) = c.partition { it.uri != null }.let { it.first to it.second }
-        if (pics != null) addImages(List(pics.clip.itemCount) { pics.clip.getItemAt(it).uri })
-        return rest
+        val items = List(c.clip.itemCount) { c.clip.getItemAt(it) }
+        val rest = items.filter { it.uri == null }
+        addImages(items.mapNotNull { it.uri })
+        if (rest.size == items.size) return c
+        if (rest.isEmpty()) return null
+        val clip = android.content.ClipData(c.clip.description, rest[0]).apply { rest.drop(1).forEach { addItem(it) } }
+        return ContentInfo.Builder(c).setClip(clip).build()
     }
 
     fun addImages(list: List<Uri>) {
