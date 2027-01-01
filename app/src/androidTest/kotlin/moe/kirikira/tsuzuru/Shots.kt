@@ -137,8 +137,11 @@ class Shots : Instrumentation() {
 
     /** Types the way a Chinese keyboard does: letters being composed, then replaced with the word. */
     private fun Ime.pinyin(letters: String, word: String) {
-        for (i in 1..letters.length) ui { c.setComposingText(letters.take(i), 1) }
-        ui { c.commitText(word, 1) }
+        // In one go: the system's own keyboard shares this text and would end a composition it didn't start.
+        ui {
+            for (i in 1..letters.length) c.setComposingText(letters.take(i), 1)
+            c.commitText(word, 1)
+        }
     }
 
     private fun Ime.type(s: String) = s.forEach { ch -> ui { c.commitText(ch.toString(), 1) } }
@@ -158,6 +161,7 @@ class Shots : Instrumentation() {
         sh("ime disable $keyboard")
         rest()
         step("typing", ::typing)
+        step("composing", ::composing)
         step("structure", ::structure)
         step("sourceTyping", ::sourceTyping)
         step("undo", ::undoing)
@@ -176,18 +180,6 @@ class Shots : Instrumentation() {
         open(Store.newArticle("t"))
         val e = find<RichEdit>()!!
         val k = ime(e)
-        // Composing text may only end when the keyboard says so. Anyone else ending it is reported.
-        ui {
-            e.text.setSpan(object : android.text.SpanWatcher {
-                override fun onSpanAdded(t: android.text.Spannable, what: Any, a: Int, b: Int) = Unit
-                override fun onSpanChanged(t: android.text.Spannable, what: Any, a: Int, b: Int, c: Int, d: Int) = Unit
-                override fun onSpanRemoved(t: android.text.Spannable, what: Any, a: Int, b: Int) {
-                    val st = Throwable().stackTrace
-                    if (what.javaClass.name.contains("ComposingText") && st.none { it.className.contains("Shots") }) say("composing ended by\n" + st.drop(1).take(16).joinToString("\n") { "    $it" })
-                }
-            }, 0, e.text.length, android.text.Spanned.SPAN_INCLUSIVE_INCLUSIVE)
-        }
-        rest(1500)
         k.pinyin("nihao", "你好")
         ui { e.toggle(Mark.Bold) }
         k.pinyin("shijie", "世界")
@@ -209,6 +201,36 @@ class Shots : Instrumentation() {
         check("ordered", "1. x\n2. y", body().substringAfter("end\n\n"))
         ui { e.indent(1) }
         check("indent", "1. x\n   1. y", body().substringAfter("end\n\n"))
+        ui { act.leave(false) }
+        rest()
+    }
+
+    /** Letter by letter with frames in between, to see who else ends a composition. */
+    private fun composing() {
+        open(Store.newArticle("c"))
+        val e = find<RichEdit>()!!
+        val k = ime(e)
+        rest(1500)
+        var told = 0
+        // Composing text may only end when the keyboard says so. Anyone else ending it is reported.
+        ui {
+            e.text.setSpan(object : android.text.SpanWatcher {
+                override fun onSpanAdded(t: android.text.Spannable, what: Any, a: Int, b: Int) = Unit
+                override fun onSpanChanged(t: android.text.Spannable, what: Any, a: Int, b: Int, c: Int, d: Int) = Unit
+                override fun onSpanRemoved(t: android.text.Spannable, what: Any, a: Int, b: Int) {
+                    val st = Throwable().stackTrace.drop(1)
+                    if (what.javaClass.name.contains("ComposingText") && st.none { it.className.contains("Shots") }) if (told++ < 2) say("  composing ended by\n" + st.take(16).joinToString("\n") { "    $it" })
+                }
+            }, 0, e.text.length, android.text.Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+        }
+        for (w in listOf("nihao", "shijie")) {
+            for (i in 1..w.length) {
+                ui { k.c.setComposingText(w.take(i), 1) }
+                SystemClock.sleep(120)
+            }
+            ui { k.c.commitText("字", 1) }
+        }
+        say("  letter by letter: ${body()}; served by ${sh("settings get secure default_input_method").trim()}")
         ui { act.leave(false) }
         rest()
     }
