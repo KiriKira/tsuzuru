@@ -15,7 +15,8 @@ android {
         targetSdk = 36
         versionCode = ci
         versionName = "0.1.$ci"
-        testInstrumentationRunner = "moe.kirikira.tsuzuru.Shots"
+        // -Pdevice=Together types on the keyboard app instead, see .github/keyboard.sh.
+        testInstrumentationRunner = "moe.kirikira.tsuzuru." + (findProperty("device") ?: "Shots")
     }
 
     signingConfigs {

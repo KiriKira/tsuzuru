@@ -65,7 +65,7 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
       - run: |
-          ./gradlew :app:assembleBench :app:assembleBenchAndroidTest
+          ./gradlew :app:assembleBench :app:assembleBenchAndroidTest -Pdevice=Together
           mkdir apps && cp app/build/outputs/apk/bench/app-bench.apk app/build/outputs/apk/androidTest/bench/app-bench-androidTest.apk apps/
       - uses: actions/upload-artifact@v7
         with:

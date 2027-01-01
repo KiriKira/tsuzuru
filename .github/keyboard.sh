@@ -20,6 +20,7 @@ esac
 printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map><int name="guide" value="2" /><string name="news">9.9.9</string><string name="tools">UNDO REDO CLIP MODES</string>%s</map>\n' "$SET" > prefs.xml
 adb shell run-as $K mkdir -p shared_prefs
 adb shell "run-as $K sh -c 'cat > shared_prefs/typemore.xml'" < prefs.xml
+for _ in $(seq 30); do adb shell ime list -a -s | grep -q $K && break; sleep 1; done
 adb shell ime enable $K/.ime.TypemoreService
 adb shell ime set $K/.ime.TypemoreService
 # It unpacks its dictionaries first.
