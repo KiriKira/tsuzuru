@@ -12,9 +12,9 @@
 
 ## 安装
 
-在 [Actions](https://github.com/KiriKira/tsuzuru/actions/workflows/build.yml) 里打开最近一次成功的运行，下载 `tsuzuru-apk`。
+到 [Releases](https://github.com/KiriKira/tsuzuru/releases/latest) 下载 APK。需要 Android 11 及以上。
 
-目前用仓库里公开的预览密钥（`app/preview.keystore`）签名，只适合自己试用。正式发布前要换成私有密钥，换的时候需要卸载重装，请先导出文章。
+想试还没发布的改动，可以在 [Actions](https://github.com/KiriKira/tsuzuru/actions/workflows/build.yml) 里打开最近一次成功的运行，下载 `tsuzuru-apk`。
 
 ## 代码
 
@@ -43,3 +43,10 @@ docs/SYNC.md   云同步和发布的设计
 每次推送，GitHub Actions 会构建 APK，并在模拟器上跑一遍真实操作（`app/src/androidTest`），截图在 `device-shots` 里。
 
 第三方字体、图标和库见 [LICENSES.md](LICENSES.md)。
+
+## 发布
+
+1. 改 `app/build.gradle.kts` 里的 `version` 和发布说明 `docs/releases/next.md`。
+2. 推送标签 `v<版本号>`。测试全部通过后，GitHub Actions 会用仓库的 `SIGNING_KEY` 签名并发布，密钥的格式见 `scripts/signing-key.sh`。
+
+`app/preview.keystore` 是公开的预览密钥，只用来测试。正式版带有从它换到私有密钥的证明，所以能覆盖安装早期的试用包，反过来不行。

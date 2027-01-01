@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+/** The next release. A tag v0.1.0 builds exactly this; anything else is a preview of it. */
+val version = "0.1.0"
 val ci = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
 
 android {
@@ -14,13 +16,13 @@ android {
         minSdk = 30
         targetSdk = 36
         versionCode = ci
-        versionName = "0.1.$ci"
+        versionName = if (System.getenv("GITHUB_REF") == "refs/tags/v$version") version else "$version-preview.$ci"
         // -Pdevice=Together types on the keyboard app instead, see .github/keyboard.sh.
         testInstrumentationRunner = "moe.kirikira.tsuzuru." + (findProperty("device") ?: "Shots")
     }
 
     signingConfigs {
-        // A shared preview key, so builds from any machine can update one another. Releases get a private one.
+        // A shared preview key, so builds from any machine can update one another. scripts/sign.sh puts the private one on releases.
         create("preview") {
             storeFile = file("preview.keystore")
             storePassword = "tsuzuru"

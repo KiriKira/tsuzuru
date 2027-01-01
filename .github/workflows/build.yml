@@ -13,6 +13,19 @@ permissions:
   contents: read
 
 jobs:
+  preflight:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          grep -q "^val version = \"${GITHUB_REF_NAME#v}\"$" app/build.gradle.kts || fail "app/build.gradle.kts 里的版本号不是 ${GITHUB_REF_NAME#v}"
+          [ -n "$SIGNING_KEY" ] || fail "请先在 Settings → Secrets and variables → Actions 添加 SIGNING_KEY，内容见 scripts/signing-key.sh"
+          scripts/signing-key.sh "$RUNNER_TEMP" && keytool -list -keystore "$RUNNER_TEMP/k.jks" -storepass:file "$RUNNER_TEMP/k.pass" | grep -q PrivateKeyEntry || fail "SIGNING_KEY 打不开，可能没有粘贴完整"
+
   apk:
     runs-on: ubuntu-latest
     steps:
@@ -25,8 +38,8 @@ jobs:
       - run: ./gradlew --stacktrace :core:test :app:assembleRelease
       - uses: actions/upload-artifact@v7
         with:
-          name: tsuzuru-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: apk
+          path: app/build/outputs/apk/release/app-release.apk
 
   device:
     name: device (${{ matrix.name }})
@@ -67,3 +80,40 @@ jobs:
         with:
           name: device-shots-${{ matrix.name }}
           path: shots/
+
+  # The only job, with preflight, that sees the private key. Without one, builds keep the preview key.
+  sign:
+    needs: [preflight, apk, device]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.preflight.result != 'failure' && needs.apk.result == 'success' && needs.device.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: apk
+      - env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then APK=tsuzuru-${GITHUB_REF_NAME#v}.apk; else APK=tsuzuru-preview-$GITHUB_RUN_NUMBER.apk; fi
+          echo "APK=$APK" >> "$GITHUB_ENV"
+          if [ -n "$SIGNING_KEY" ]; then
+            scripts/signing-key.sh "$RUNNER_TEMP"
+            scripts/sign.sh app-release.apk "$APK" "$RUNNER_TEMP/k.jks" "$RUNNER_TEMP/k.pass"
+            rm -f "$RUNNER_TEMP"/k.*
+          else
+            echo "::notice::没有 SIGNING_KEY，用的是公开的预览密钥"
+            mv app-release.apk "$APK"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tsuzuru-apk
+          path: ${{ env.APK }}
+      - if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sed "s/{version}/${GITHUB_REF_NAME#v}/g" docs/releases/next.md > next.md
+          { tail -n +2 next.md; printf '\nSHA-256 `%s`\n' "$(sha256sum "$APK" | cut -d' ' -f1)"; } > notes.md
+          gh release create "$GITHUB_REF_NAME" "$APK" --verify-tag --title "$(head -1 next.md | sed 's/^# //')" --notes-file notes.md

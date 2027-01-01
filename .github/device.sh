@@ -70,4 +70,17 @@ for n in 92-icon 93-icon-large; do
   convert shots/$n.png -resize 540x -quality 80 shots/$n.webp
   echo "@@ $n.webp $(base64 -w0 shots/$n.webp)"
 done
+# A release signed with a private key goes on top of a preview and keeps the articles; never the other way round.
+K=$(mktemp -d)
+echo throwaway > "$K/pass"
+keytool -genkeypair -keystore "$K/k.jks" -storepass:file "$K/pass" -alias any -keyalg RSA -keysize 2048 -validity 30 -dname CN=throwaway >/dev/null 2>&1
+scripts/sign.sh app/build/outputs/apk/release/app-release.apk "$K/signed.apk" "$K/k.jks" "$K/pass" || exit 1
+adb install -r "$K/signed.apk" || { echo "a release does not go on top of a preview"; exit 1; }
+if adb install -r app/build/outputs/apk/release/app-release.apk; then echo "a preview replaced a release"; exit 1; fi
+adb shell am start -W -n moe.kirikira.tsuzuru/.MainActivity
+sleep 4
+adb exec-out screencap -p > shots/94-signed.png
+convert shots/94-signed.png -resize 540x -quality 72 shots/94-signed.webp
+echo "@@ 94-signed.webp $(base64 -w0 shots/94-signed.webp)"
+echo "signed release updates the preview"
 grep -q "^OK" shots/instrument.txt
