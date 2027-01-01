@@ -88,7 +88,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
     private val segments: Segments
     private val bar: View
     private val tools = row(act)
-    private val count = label(act, "", 12f, p.faint) { fontFeatureSettings = "'lnum'" }
+    private val count = label(act, "", 12f, p.faint)
     private val thread = Thread()
     private var find: FindBar? = null
     private lateinit var undoIcon: View
@@ -155,6 +155,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             background = null
             textSize = 27f
             typeface = Fonts.head
+            fontFeatureSettings = "'lnum'"
             setTextColor(p.heading)
             setHintTextColor(p.faint)
             highlightColor = p.accentSoft
@@ -351,7 +352,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             val h = MeasureSpec.getSize(hs)
             setMeasuredDimension(w, h)
             val both = mode == 2
-            val usable = h - if (both && !side()) max(host.insets.ime, host.insets.bottom) + (if (bar.visibility == VISIBLE) bar.measuredHeight else 0) + head.measuredHeight + host.insets.top else 0
+            val usable = h - if (both && !side()) max(host.insets.ime, host.insets.bottom) + (if (bar.visibility == VISIBLE) bar.measuredHeight else 0) + head.measuredHeight else 0
             for (v in listOf(richPane, sourcePane)) {
                 if (v.visibility == GONE) continue
                 val f = if (v === richPane) ratio else 1 - ratio
@@ -359,7 +360,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
                 val ch = if (both && !side()) (usable * f).toInt() else h
                 val pad = max(dp(if (wide()) 32 else 20), (cw - dp(740)) / 2)
                 if (v.edit.paddingLeft != pad) {
-                    v.pad(pad, 0)
+                    v.pad(pad)
                     if (title.parent === v.getChildAt(0)) title.setPadding(pad, dp(10), pad, 0)
                 }
                 v.measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(ch, MeasureSpec.EXACTLY))
@@ -369,11 +370,17 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         private val edge get() = if (side()) (width * ratio).toInt() else richPane.bottom
 
         override fun onLayout(ch: Boolean, l: Int, t: Int, r: Int, b: Int) {
-            val y0 = if (mode == 2 && !side()) head.measuredHeight + host.insets.top else 0
+            val y0 = if (mode == 2 && !side()) head.measuredHeight else 0
             if (richPane.visibility != GONE) richPane.layout(0, y0, richPane.measuredWidth, y0 + richPane.measuredHeight)
             val x = if (mode == 2 && side()) richPane.measuredWidth else 0
             val y = if (mode == 2 && !side()) richPane.bottom else 0
             if (sourcePane.visibility != GONE) sourcePane.layout(x, y, x + sourcePane.measuredWidth, y + sourcePane.measuredHeight)
+        }
+
+        override fun drawChild(c: Canvas, v: View, time: Long): Boolean {
+            val n = c.save()
+            c.clipRect(v.left, v.top, v.right, v.bottom)
+            return super.drawChild(c, v, time).also { c.restoreToCount(n) }
         }
 
         override fun dispatchDraw(c: Canvas) {
@@ -739,9 +746,9 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         next.setSelection(toView(next, if (typing) at else min(caret, body.length)))
         head.animate().translationY(0f).setDuration(160).start()
         onLaidOut {
-            covers()
             if (top && !typing) pane.scrollTo(0, 0) else pane.putAt(toView(next, at), y - pane.top)
             if (to == 2) syncScroll(pane, other)
+            covers()
             thread.update()
         }
         val fresh = if (to == 2) if (next === rich) sourcePane else richPane else pane
@@ -1060,6 +1067,8 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         private val knots = ArrayList<Float>()
         private var at = 0f
         private var total = 1f
+        private var counted: List<Block>? = null
+        private var tall = 0
         private val hide = Runnable { animate().alpha(.0f).setDuration(600).start() }
 
         init {
@@ -1073,10 +1082,14 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             val column = pane.getChildAt(0)
             total = max(1f, (column.height - active.paddingBottom).toFloat())
             at = ((pane.scrollY + pane.coverTop) / max(1f, total - (pane.height - pane.coverTop - pane.coverBottom) * .5f)).coerceIn(0f, 1f)
-            knots.clear()
-            if (total > pane.height) for (i in blocks.indices) if (blocks[i].kind == Kind.HEADING && blocks[i].level <= 3) {
-                if (active === rich && i >= starts.size) break
-                knots += (blockTop(pane, i) / total).coerceIn(0f, 1f)
+            if (counted !== blocks || tall != column.height) {
+                counted = blocks
+                tall = column.height
+                knots.clear()
+                if (total > pane.height) for (i in blocks.indices) if (blocks[i].kind == Kind.HEADING && blocks[i].level <= 3) {
+                    if (active === rich && i >= starts.size) break
+                    knots += (blockTop(pane, i) / total).coerceIn(0f, 1f)
+                }
             }
             removeCallbacks(hide)
             if (total > pane.height * 1.2f && l.height > 0) {

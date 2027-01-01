@@ -33,7 +33,7 @@ object Export {
         val top = (title?.let { it.height + gap } ?: 0) + (meta?.let { it.height + gap } ?: 0) + if (title != null || meta != null) style.dp(18f).toInt() else 0
         val height get() = top + body.height
 
-        fun draw(c: Canvas) {
+        fun draw(c: Canvas, from: Int = 0, to: Int = Int.MAX_VALUE) {
             val n = c.save()
             title?.let {
                 it.draw(c)
@@ -42,7 +42,7 @@ object Export {
             meta?.draw(c)
             c.restoreToCount(n)
             c.translate(0f, top.toFloat())
-            rich.drawBehind(c, body.text as android.text.Spanned, body, body.width)
+            rich.drawBehind(c, body.text as android.text.Spanned, body, body.width, from - top, if (to == Int.MAX_VALUE) to else to - top)
             body.draw(c)
             c.restoreToCount(n)
         }
@@ -64,7 +64,7 @@ object Export {
         val body = StaticLayout.Builder.obtain(text, 0, text.length, paint(style.size, style.palette.text, Fonts.body), width)
             .setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE).setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
             .setUseLineSpacingFromFallbacks(false).setIncludePad(false).build()
-        val title = fm["title"]?.let { StaticLayout.Builder.obtain(it, 0, it.length, paint(style.size * 28 / 15, style.palette.textMuted, Fonts.head), width).setLineSpacing(0f, 1.2f).setIncludePad(false).build() }
+        val title = fm["title"]?.takeIf { it.isNotBlank() }?.let { StaticLayout.Builder.obtain(it, 0, it.length, paint(style.size * 28 / 15, style.palette.textMuted, Fonts.head), width).setLineSpacing(0f, 1.2f).setIncludePad(false).build() }
         val meta = listOfNotNull(date(fm["date"]), fm["category"]?.takeIf { it != "未分类" }).joinToString("　").takeIf { it.isNotEmpty() && title != null }
             ?.let { StaticLayout.Builder.obtain(it, 0, it.length, paint(style.size * 12 / 15, 0xFF989898.toInt(), Fonts.ui), width).setIncludePad(false).build() }
         return Sheet(style, title, meta, body, rich, width)
@@ -128,7 +128,7 @@ object Export {
             cv.drawColor(style.palette.page)
             cv.translate(side.toFloat(), (pad - a).toFloat())
             cv.clipRect(-side, a - pad, width, b + if (i == cuts.size - 1) pad else 0)
-            s.draw(cv)
+            s.draw(cv, a, b)
             val photo = md.contains("![")
             val f = out(c, name(md) + (if (cuts.size > 1) "-${i + 1}" else "") + if (photo) ".jpg" else ".png")
             f.outputStream().use { bmp.compress(if (photo) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, 94, it) }
@@ -156,7 +156,7 @@ object Export {
             cv.scale(1 / k, 1 / k)
             cv.clipRect(-margin * k, 0f, pw * k, (b - a).toFloat())
             cv.translate(0f, -a.toFloat())
-            s.draw(cv)
+            s.draw(cv, a, b)
             cv.restore()
             val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = 8f

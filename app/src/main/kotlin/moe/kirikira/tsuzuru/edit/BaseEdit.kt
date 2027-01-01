@@ -184,14 +184,30 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
         }
     }
 
-    protected open fun drawBehind(c: Canvas, l: Layout) = Unit
+    protected open fun drawBehind(c: Canvas, l: Layout, top: Int, bottom: Int) = Unit
+
+    /** The stretch worth drawing. The pane moves it along, so a long article costs no more than a short one. */
+    private var windowTop = 0
+    private var windowBottom = Int.MAX_VALUE
+
+    fun window(top: Int, bottom: Int) {
+        if (top == windowTop && bottom == windowBottom) return
+        windowTop = top
+        windowBottom = bottom
+        invalidate()
+    }
+
+    /** Whether [top] to [bottom] is drawn already. */
+    fun covers(top: Int, bottom: Int) = (top >= windowTop || windowTop <= 0) && (bottom <= windowBottom || windowBottom >= height)
 
     override fun onDraw(c: Canvas) {
+        c.clipRect(0, windowTop, width, windowBottom)
         val l = layout
         if (ready && l != null) {
             val n = c.save()
             c.translate(compoundPaddingLeft.toFloat(), extendedPaddingTop.toFloat())
-            drawBehind(c, l)
+            val t = extendedPaddingTop
+            drawBehind(c, l, windowTop - t, if (windowBottom == Int.MAX_VALUE) windowBottom else windowBottom - t)
             for ((i, h) in hits.withIndex()) if (h.last < text.length) ranges(c, h.first, h.last + 1, if (i == hit) 0x80FFB300.toInt() else 0x40FFB300)
             val s = min(selectionStart, selectionEnd)
             val e = max(selectionStart, selectionEnd)

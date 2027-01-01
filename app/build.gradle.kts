@@ -28,12 +28,21 @@ android {
         }
     }
 
+    testBuildType = "bench"
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("preview")
+        }
+        // What the device tests measure: the speed of a release, without shrinking away what they call.
+        create("bench") {
+            initWith(getByName("release"))
+            isMinifyEnabled = false
+            isShrinkResources = false
+            matchingFallbacks += "release"
         }
         debug { signingConfig = signingConfigs.getByName("preview") }
     }

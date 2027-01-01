@@ -56,6 +56,7 @@ fun label(c: Context, s: CharSequence, size: Float, color: Int, f: TextView.() -
     textSize = size
     setTextColor(color)
     typeface = Fonts.ui
+    fontFeatureSettings = "'lnum'"
     includeFontPadding = false
     f()
 }
@@ -162,7 +163,7 @@ class Switch(c: Context, val p: Palette, var on: Boolean) : View(c) {
 
 /** A few exclusive choices with a marker that slides between them. */
 class Segments(c: Context, val p: Palette, private val items: List<Any>, selected: Int, private val names: List<String>, private val onPick: (Int) -> Unit) : FrameLayout(c) {
-    private val marker = View(c).apply { background = rounded(p.raised, c.d * 9).apply { } }
+    private val marker = View(c).apply { background = rounded(if (p.dark) 0xFF3A444A.toInt() else p.raised, c.d * 9) }
     private val cells = row(c)
     var selected = selected
         private set

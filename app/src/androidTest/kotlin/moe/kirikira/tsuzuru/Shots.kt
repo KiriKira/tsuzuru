@@ -16,6 +16,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import moe.kirikira.tsuzuru.core.Kind
@@ -25,10 +26,12 @@ import moe.kirikira.tsuzuru.data.Images
 import moe.kirikira.tsuzuru.data.Prefs
 import moe.kirikira.tsuzuru.data.Store
 import moe.kirikira.tsuzuru.edit.BaseEdit
+import moe.kirikira.tsuzuru.edit.BlockSpan
 import moe.kirikira.tsuzuru.edit.Pane
 import moe.kirikira.tsuzuru.edit.RichEdit
 import moe.kirikira.tsuzuru.edit.SourceEdit
 import java.io.File
+import kotlin.math.max
 
 /** Drives the real app on a device: checks editing behaviour and takes the pictures used for review. */
 class Shots : Instrumentation() {
@@ -140,6 +143,19 @@ class Shots : Instrumentation() {
     }
 
     private fun Ime.type(s: String) = s.forEach { ch -> ui { c.commitText(ch.toString(), 1) } }
+    /** The text, its caret and the kind of every line, for finding out where something went wrong. */
+    private fun state(e: RichEdit) = ui {
+        val t = e.text
+        val lines = ArrayList<String>()
+        var s = 0
+        while (s < t.length) {
+            val n = t.indexOf('\n', s).let { if (it < 0) t.length else it + 1 }
+            lines += t.getSpans(s, n, BlockSpan::class.java).joinToString("+") { "${it.kind}@${t.getSpanStart(it) - s}..${t.getSpanEnd(it) - n}" } + ":" + t.substring(s, n).replace("\n", "$")
+            s = n
+        }
+        "caret ${e.selectionStart} composing ${BaseInputConnection.getComposingSpanStart(t)}..${BaseInputConnection.getComposingSpanEnd(t)} | ${lines.joinToString(" | ")}"
+    }
+
     private fun Ime.del() = ui { c.deleteSurroundingText(1, 0) }
 
     override fun onStart() {
@@ -155,6 +171,7 @@ class Shots : Instrumentation() {
         step("structure", ::structure)
         step("sourceTyping", ::sourceTyping)
         step("undo", ::undoing)
+        step("fuzz", ::fuzz)
         step("gallery", ::gallery)
         File(out, "report.txt").writeText(report.toString())
         finish(if (failed == 0) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {
@@ -173,8 +190,17 @@ class Shots : Instrumentation() {
         k.pinyin("ma", "吗")
         check("bold while composing", "你好**世界**吗", body())
         k.type("\n")
+        say("  " + state(e))
         k.type("# ")
-        k.pinyin("biaoti", "标题")
+        say("  " + state(e))
+        k.type("b")
+        say("  " + state(e))
+        k.del()
+        say("  " + state(e))
+        k.pinyin("bi", "标")
+        say("  " + state(e))
+        k.pinyin("ti", "题")
+        say("  " + state(e))
         k.type("\n")
         k.pinyin("zhengwen", "正文")
         check("heading shortcut, then plain", "你好**世界**吗\n\n# 标题\n\n正文", body())
@@ -242,6 +268,98 @@ class Shots : Instrumentation() {
         check("rich follows", true, ui { r.text.toString().contains("粗") && !r.text.contains("*") })
         ui { act.leave(false) }
         rest()
+    }
+
+    /** Edits at random and checks after every step that nothing is lost or left without a style. */
+    private fun fuzz() {
+        open("---\ntitle: \"f\"\n---\n\n## 一\n\n二**三**四\n\n- 五\n  - 六\n\n> 七\n\n```\na\nb\n```\n")
+        val e = find<RichEdit>()!!
+        val k = ime(e)
+        val rnd = java.util.Random(7)
+        val words = listOf("字", "a", " ", "\n", "# ", "- ", "1. ", "> ", "（", "）", "*", "```\n", "好的")
+        var bad = 0
+        ui {
+            for (i in 1..1500) {
+                val n = e.text.length
+                val was = state1(e)
+                val op = rnd.nextInt(12)
+                var what = ""
+                try {
+                    when (op) {
+                        0, 1 -> rnd.nextInt(n).let { what = "caret $it"; e.setSelection(it) }
+                        2 -> {
+                            val a = rnd.nextInt(n)
+                            val b = (a + rnd.nextInt(6)).coerceAtMost(n - 1)
+                            what = "select $a..$b"
+                            e.setSelection(a, b)
+                        }
+                        3, 4 -> { what = "delete"; k.c.deleteSurroundingText(1, 0) }
+                        5 -> { what = "bold"; e.toggle(Mark.Bold) }
+                        6 -> { what = "indent"; e.indent(if (rnd.nextBoolean()) 1 else -1) }
+                        7 -> { what = "heading"; e.setKind(Kind.HEADING, 2) }
+                        else -> words[rnd.nextInt(words.size)].let { w ->
+                            what = "type ${w.replace("\n", "$")}"
+                            if (w == "好的") {
+                                k.c.setComposingText("h", 1)
+                                k.c.setComposingText("hao", 1)
+                                k.c.commitText(w, 1)
+                            } else for (ch in w) k.c.commitText(ch.toString(), 1)
+                        }
+                    }
+                    val now = state1(e)
+                    val wrong = if (e.text.last() != '\n') "no newline at the end" else if (!now.second) "a line without exactly one style" else {
+                        val quick = e.rich.read(e.text).blocks.joinToString("|") { it.kind.name + it.text }
+                        for (b in e.text.getSpans(0, e.text.length, BlockSpan::class.java)) b.cache = null
+                        val slow = e.rich.read(e.text).blocks.joinToString("|") { it.kind.name + it.text }
+                        if (quick != slow) "stale: $quick / $slow" else null
+                    }
+                    if (wrong != null && bad++ < 4) say("FAIL fuzz $i $what: $wrong\n  from ${was.first}\n  to   ${now.first}")
+                } catch (t: Throwable) {
+                    if (bad++ < 4) say("FAIL fuzz $i $what threw ${Log.getStackTraceString(t).lines().take(9).joinToString("\n")}\n  from ${was.first}")
+                }
+                if (e.text.length > 600) e.setSelection(0, 300).also { k.c.commitText("", 1) }
+            }
+        }
+        if (bad > 0) failed++ else say("ok   1500 random edits")
+        ui { act.leave(false) }
+        rest()
+    }
+
+    private fun state1(e: RichEdit): Pair<String, Boolean> {
+        val t = e.text
+        var fine = true
+        var s = 0
+        val out = StringBuilder("caret ${e.selectionStart}..${e.selectionEnd} ")
+        while (s < t.length) {
+            val n = t.indexOf('\n', s).let { if (it < 0) t.length else it + 1 }
+            val b = t.getSpans(s, n, BlockSpan::class.java).filter { t.getSpanStart(it) < n && t.getSpanEnd(it) > s }
+            if (b.size != 1 || t.getSpanStart(b[0]) != s || t.getSpanEnd(b[0]) != n) fine = false
+            out.append(b.joinToString("+") { it.kind.name + "@${t.getSpanStart(it) - s}..${t.getSpanEnd(it) - n}" }).append(':').append(t.substring(s, n).replace("\n", "$ "))
+            s = n
+        }
+        return out.toString() to fine
+    }
+
+    /** What the main thread is busy with while [f] runs. */
+    private fun profile(name: String, f: () -> Unit) {
+        val main = android.os.Looper.getMainLooper().thread
+        val hits = HashMap<String, Int>()
+        var n = 0
+        val stop = java.util.concurrent.atomic.AtomicBoolean()
+        val t = kotlin.concurrent.thread {
+            while (!stop.get()) {
+                val st = main.stackTrace
+                if (st.isNotEmpty() && st.none { it.methodName == "nativePollOnce" }) {
+                    n++
+                    st.map { it.className.substringAfterLast('.') + "." + it.methodName }.distinct().forEach { hits.merge(it, 1, Int::plus) }
+                }
+                SystemClock.sleep(2)
+            }
+        }
+        f()
+        stop.set(true)
+        t.join()
+        say("$name: $n busy samples\n" + hits.entries.sortedByDescending { it.value }.take(70).joinToString("\n") { "    ${it.value * 100 / max(1, n)}% ${it.key}" })
     }
 
     private fun undoing() {
@@ -426,19 +544,38 @@ class Shots : Instrumentation() {
         while (id == null) SystemClock.sleep(20)
         rest()
         val t = SystemClock.uptimeMillis()
-        ui { act.open(id!!, false) }
+        profile("opening") { ui { act.open(id!!, false) } }
         say("open: ${SystemClock.uptimeMillis() - t} ms")
         rest(1500)
         val e = find<RichEdit>()!!
         val k = ime(e)
         ui { e.setSelection(e.text.indexOf("清晨", e.text.length / 2) + 2) }
         rest()
-        val times = (1..40).map {
-            val a = System.nanoTime()
-            ui { k.c.commitText("字", 1) }
-            (System.nanoTime() - a) / 1e6
-        }.sorted()
-        say("keystroke: median %.1f ms, worst %.1f ms".format(times[20], times.last()))
+        // The edit itself, and then the frame that shows it.
+        var times = emptyList<Double>()
+        var frames = emptyList<Double>()
+        fun keys() {
+            val a = ArrayList<Double>()
+            val b = ArrayList<Double>()
+            repeat(40) {
+                val t0 = System.nanoTime()
+                ui {
+                    val t1 = System.nanoTime()
+                    k.c.commitText("字", 1)
+                    a += (System.nanoTime() - t1) / 1e6
+                }
+                val shown = java.util.concurrent.CountDownLatch(1)
+                ui { android.view.Choreographer.getInstance().postFrameCallback { act.window.decorView.post { shown.countDown() } } }
+                shown.await()
+                b += (System.nanoTime() - t0) / 1e6
+                SystemClock.sleep(60)
+            }
+            times = a.sorted()
+            frames = b.sorted()
+        }
+        keys()
+        say("keystroke: median %.1f ms, worst %.1f ms; on screen after %.1f ms, worst %.1f ms".format(times[20], times.last(), frames[20], frames.last()))
+        profile("typing") { keys() }
         val c = System.nanoTime()
         ui { act.editor!!.content() }
         say("read back and save: %.1f ms".format((System.nanoTime() - c) / 1e6))

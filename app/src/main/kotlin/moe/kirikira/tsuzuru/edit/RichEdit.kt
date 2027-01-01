@@ -137,7 +137,7 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
         pending = null
     }
 
-    override fun drawBehind(c: Canvas, l: Layout) = rich.drawBehind(c, text, l, l.width)
+    override fun drawBehind(c: Canvas, l: Layout, top: Int, bottom: Int) = rich.drawBehind(c, text, l, l.width, top, bottom)
 
     // ---- typing ----
 

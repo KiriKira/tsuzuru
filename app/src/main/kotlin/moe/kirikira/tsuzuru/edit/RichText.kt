@@ -92,22 +92,17 @@ class RichText(val style: RichStyle, val frame: Frame, val loader: Images.Loader
     fun read(t: Spanned): Read {
         val blocks = ArrayList<Block>()
         val starts = ArrayList<Int>()
-        var s = 0
-        while (s < t.length) {
-            val head = spanAt(t, s)
-            if (head == null) {
-                s = t.lineEnd(s)
-                continue
-            }
-            val cached = head.cache
-            val e = if (cached != null) s + cached.text.length + 1 else blockEnd(t, s)
-            val b = cached ?: block(t, s, e - 1, head).also { head.cache = it }
+        // All spans at once: asking for them line by line takes far longer in a long article.
+        val heads = t.getSpans(0, t.length, BlockSpan::class.java).filter { !it.cont }.map { t.getSpanStart(it) to it }.sortedBy { it.first }
+        for ((i, h) in heads.withIndex()) {
+            val (s, head) = h
+            val e = if (i + 1 < heads.size) heads[i + 1].first else t.length
+            val b = head.cache ?: block(t, s, e - 1, head).also { head.cache = it }
             // Markdown has no empty paragraph.
             if (!(b.text.isBlank() && b.kind == Kind.PARAGRAPH)) {
                 blocks += b
                 starts += s
             }
-            s = e
         }
         return Read(blocks, starts.toIntArray())
     }
@@ -275,13 +270,19 @@ class RichText(val style: RichStyle, val frame: Frame, val loader: Images.Loader
     }
 
     /** Quote cards, code cards and inline code chips, drawn under the text. */
-    fun drawBehind(c: Canvas, t: Spanned, layout: Layout, width: Int) {
+    fun drawBehind(c: Canvas, t: Spanned, layout: Layout, width: Int, from: Int = 0, to: Int = Int.MAX_VALUE) {
         val over = style.dp(12f)
         var quoteTop = -1f
         var codeTop = -1f
         var codeLeft = 0f
-        var s = 0
+        if (t.isEmpty()) return
+        var s = t.lineStart(layout.getLineStart(layout.getLineForVertical(max(0, from))))
+        // A card that begins further up is drawn whole.
+        while (s > 0 && spanAt(t, s)?.let { it.cont || it.quote > 0 } == true) s = t.lineStart(s - 1)
+        val end = if (to == Int.MAX_VALUE) t.length else layout.getLineEnd(layout.getLineForVertical(to))
+        val first = s
         while (s < t.length) {
+            if (s >= end && quoteTop < 0 && codeTop < 0) break
             val b = spanAt(t, s)
             val e = t.lineEnd(s)
             if (b != null && (b.quote > 0 || b.isCode)) {
@@ -311,7 +312,7 @@ class RichText(val style: RichStyle, val frame: Frame, val loader: Images.Loader
             }
             s = e
         }
-        for (m in t.getSpans(0, t.length, MarkSpan::class.java)) {
+        for (m in t.getSpans(first, end, MarkSpan::class.java)) {
             if (m.mark != Mark.Code) continue
             paint.color = style.palette.codeBg
             val r = style.dp(3f)

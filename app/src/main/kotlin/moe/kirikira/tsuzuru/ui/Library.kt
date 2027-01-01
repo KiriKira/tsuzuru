@@ -7,7 +7,6 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
-import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -33,6 +32,8 @@ class Library(private val act: MainActivity, private val p: Palette) : FrameLayo
     private val header: View
     private val add: View
     private val empty: View
+    private val blank = label(act, "还没有文章", 18f, p.text)
+    private val hint = label(act, "点右下角，写下第一行。", 14f, p.faint)
     private var all: List<DocInfo> = emptyList()
     private var shown: List<DocInfo> = emptyList()
     private var category: String? = null
@@ -84,8 +85,8 @@ class Library(private val act: MainActivity, private val p: Palette) : FrameLayo
 
         empty = column(act) {
             gravity = Gravity.CENTER
-            addView(label(act, "还没有文章", 18f, p.text), lp(WRAP_CONTENT, WRAP_CONTENT))
-            addView(label(act, "点右下角，写下第一行。", 14f, p.faint), lp(WRAP_CONTENT, WRAP_CONTENT).m(0, dp(10)))
+            addView(blank, lp(WRAP_CONTENT, WRAP_CONTENT))
+            addView(hint, lp(WRAP_CONTENT, WRAP_CONTENT).m(0, dp(10)))
         }
         addView(empty, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER))
 
@@ -132,7 +133,9 @@ class Library(private val act: MainActivity, private val p: Palette) : FrameLayo
                 chips(cats)
                 shown = s.filter { category == null || it.category == category }
                 adapter.notifyDataSetChanged()
-                empty.visibility = if (a.isEmpty()) VISIBLE else GONE
+                empty.visibility = if (shown.isEmpty()) VISIBLE else GONE
+                blank.text = if (a.isEmpty()) "还没有文章" else "没有找到"
+                hint.text = if (a.isEmpty()) "点右下角，写下第一行。" else "换个词试试。"
             }
         }
     }
@@ -154,6 +157,21 @@ class Library(private val act: MainActivity, private val p: Palette) : FrameLayo
         }
     }
 
+    private fun ago(t: Long): String {
+        val m = (System.currentTimeMillis() - t) / 60_000
+        val zone = java.time.ZoneId.systemDefault()
+        val day = java.time.Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
+        val today = java.time.LocalDate.now(zone)
+        return when {
+            m < 1 -> "刚刚"
+            m < 60 -> "$m 分钟前"
+            day == today -> "${m / 60} 小时前"
+            day == today.minusDays(1) -> "昨天"
+            day.year == today.year -> "${day.monthValue} 月 ${day.dayOfMonth} 日"
+            else -> "${day.year} 年 ${day.monthValue} 月 ${day.dayOfMonth} 日"
+        }
+    }
+
     private fun menu(d: DocInfo) {
         val s = Sheet(act.host, d.title.ifBlank { "无标题" })
         s.action(R.drawable.ic_pin, if (d.pinned) "取消置顶" else "置顶") { s.close { Store.flag(d.id, "pinned", if (d.pinned) 0 else 1) } }
@@ -169,6 +187,7 @@ class Library(private val act: MainActivity, private val p: Palette) : FrameLayo
             textSize = sp(18f)
             color = p.heading
             typeface = Fonts.head
+            fontFeatureSettings = "'lnum'"
         }
         private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = sp(14f)
@@ -179,6 +198,7 @@ class Library(private val act: MainActivity, private val p: Palette) : FrameLayo
             textSize = sp(12f)
             color = p.faint
             typeface = Fonts.ui
+            fontFeatureSettings = "'lnum'"
         }
         private val stitch = Stitch(p, act.d)
         private lateinit var doc: DocInfo
@@ -236,7 +256,7 @@ class Library(private val act: MainActivity, private val p: Palette) : FrameLayo
                 c.translate(0f, it.height.toFloat())
             }
             val t = listOfNotNull(
-                DateUtils.getRelativeTimeSpanString(doc.updated, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE).toString(),
+                ago(doc.updated),
                 "${doc.words} 字", doc.category.takeIf { it.isNotEmpty() && it != "未分类" }, if (doc.locked) "已锁定" else null,
             ).joinToString("   ")
             c.drawText(t, 0f, dp(9) + small.textSize * .9f, small)

@@ -132,8 +132,8 @@ class Pane(context: Context, val edit: BaseEdit) : ScrollView(context) {
         caret.color = edit.palette.accent
     }
 
-    /** Side and end padding live on the editor, so a tap anywhere in the blank end starts writing. */
-    fun pad(side: Int, end: Int) = edit.setPadding(side, edit.paddingTop, side, end)
+    /** The padding lives on the editor, so a tap anywhere in the blank end starts writing. */
+    fun pad(side: Int) = edit.setPadding(side, edit.paddingTop, side, edit.paddingBottom)
 
     fun moveCaret(jump: Boolean = false) {
         val show = edit.hasFocus() && edit.selectionStart == edit.selectionEnd && edit.isCursorVisible && edit.isEnabled
@@ -228,7 +228,17 @@ class Pane(context: Context, val edit: BaseEdit) : ScrollView(context) {
 
     override fun onScrollChanged(l: Int, t: Int, ol: Int, ot: Int) {
         super.onScrollChanged(l, t, ol, ot)
+        val top = t - holder.top
+        if (!edit.covers(top - height / 2, top + height * 3 / 2)) show()
         onScroll?.invoke(t - ot, touching || flinging)
+    }
+
+    /** A screen more than is visible on either side, so a fling finds the next stretch ready. */
+    private fun show() = edit.window(scrollY - holder.top - height, scrollY - holder.top + height * 2)
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        show()
     }
 
     // ScrollView would jump to whatever gains focus; follow() does that smoothly.
