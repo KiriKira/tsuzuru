@@ -113,7 +113,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
     var locked = info.locked
     private var reading = info.locked || (Prefs.readFirst && info.words > 0)
 
-    private val later = Runnable { commit() }
+    private val later = Runnable { settle() }
     private val imageWatcher: (String) -> Unit = { rich.imageChanged(it) }
 
     private val lit = ArrayList<Pair<ImageView, () -> Boolean>>()
@@ -525,6 +525,11 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         // A pause ends an undo step; while typing without one, work is still saved every two seconds.
         postDelayed(later, if (now - firstEdit > 2000) 0 else if (mode == 2) 140 else 380)
         lights()
+    }
+
+    /** Half-typed pinyin is not worth a save or an undo step, unless it stays that way. */
+    private fun settle() {
+        if (active.composing && System.currentTimeMillis() - firstEdit < 6000) postDelayed(later, 380) else commit()
     }
 
     /** Reads the active editor into [body], records the change and passes it on. */

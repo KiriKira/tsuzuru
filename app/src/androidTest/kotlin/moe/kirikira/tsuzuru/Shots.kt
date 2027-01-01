@@ -176,6 +176,18 @@ class Shots : Instrumentation() {
         open(Store.newArticle("t"))
         val e = find<RichEdit>()!!
         val k = ime(e)
+        // Composing text may only end when the keyboard says so. Anyone else ending it is reported.
+        ui {
+            e.text.setSpan(object : android.text.SpanWatcher {
+                override fun onSpanAdded(t: android.text.Spannable, what: Any, a: Int, b: Int) = Unit
+                override fun onSpanChanged(t: android.text.Spannable, what: Any, a: Int, b: Int, c: Int, d: Int) = Unit
+                override fun onSpanRemoved(t: android.text.Spannable, what: Any, a: Int, b: Int) {
+                    val st = Throwable().stackTrace
+                    if (what.javaClass.name.contains("ComposingText") && st.none { it.className.contains("Shots") }) say("composing ended by\n" + st.drop(1).take(16).joinToString("\n") { "    $it" })
+                }
+            }, 0, e.text.length, android.text.Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+        }
+        rest(1500)
         k.pinyin("nihao", "你好")
         ui { e.toggle(Mark.Bold) }
         k.pinyin("shijie", "世界")
@@ -560,9 +572,22 @@ class Shots : Instrumentation() {
         keys()
         say("keystroke: median %.1f ms, worst %.1f ms; on screen after %.1f ms, worst %.1f ms".format(times[20], times.last(), frames[20], frames.last()))
         profile("typing") { keys() }
-        val c = System.nanoTime()
-        profile("reading") { ui { act.editor!!.content() } }
-        say("read back and save: %.1f ms".format((System.nanoTime() - c) / 1e6))
+        ui { k.c.commitText("字", 1) }
+        val reads = (1..9).map {
+            ui { k.c.commitText("字", 1) }
+            ui {
+                val c = System.nanoTime()
+                act.editor!!.content()
+                (System.nanoTime() - c) / 1e6
+            }
+        }.sorted()
+        say("read back and save: median %.1f ms, worst %.1f ms".format(reads[4], reads.last()))
+        profile("reading") {
+            repeat(10) {
+                ui { k.c.commitText("字", 1) }
+                ui { act.editor!!.content() }
+            }
+        }
         sh("dumpsys gfxinfo moe.kirikira.tsuzuru reset")
         repeat(4) {
             fling(true)
