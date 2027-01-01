@@ -618,7 +618,10 @@ class Together : Instrumentation() {
                 log += "${now()} tap $k"
                 key(k, 0)
                 var i = 0
+                // Looking commits what is open, which might be what hides it.
+                if (n % 4 < 2) rest(900)
                 while (body() != want && i++ < 40) rest(60)
+                if (n % 4 < 2 && i > 0) bad = true
                 log += "${now()} ${if (i > 40) "NOTHING" else "done"}"
                 if (i > 40 || i > 11) bad = true
                 if (i > 40) shot("h$n-$k-${log.size}")
