@@ -657,16 +657,19 @@ class Shots : Instrumentation() {
         say("  Fold8 inner: ${size()}")
         find<Pane>()!!.let { ui { it.scrollTo(0, 0) } }
         rest()
+        // Whatever the emulator itself is complaining about goes away first.
+        sh("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
+        rest(1500)
         shot("80-fold8-article")
         // The ring on a picture stands still while it waits and turns while it is sent.
         val before = HashMap(Images.badges)
         fun state(s: Images.Upload) {
             for (k in before.keys) Images.badges[k] = s
-            ui { find<RichEdit>()!!.invalidate() }
+            find<RichEdit>()!!.let { x -> ui { x.invalidate() } }
             rest(400)
         }
         fun still(): Boolean {
-            fun look() = uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false).let { Bitmap.createBitmap(it, 0, it.height / 5, it.width, it.height / 2) }
+            fun look() = uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false).let { Bitmap.createBitmap(it, it.width * 8 / 10, it.height * 32 / 100, it.width * 15 / 100, it.height / 10) }
             val a = look()
             SystemClock.sleep(150)
             return a.sameAs(look())
@@ -677,7 +680,7 @@ class Shots : Instrumentation() {
         state(Images.Upload.FAILED)
         shot("80-fold8-failed")
         Images.badges.putAll(before)
-        ui { find<RichEdit>()!!.invalidate() }
+        find<RichEdit>()!!.let { x -> ui { x.invalidate() } }
         rest(300)
         ui {
             val x = act.editor!!
