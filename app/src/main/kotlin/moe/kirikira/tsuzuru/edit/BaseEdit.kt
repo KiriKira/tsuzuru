@@ -47,6 +47,9 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
 
+    /** Where an automatically added closing bracket is waiting. */
+    private var owed = -1
+
     init {
         setEditableFactory(object : Editable.Factory() {
             override fun newEditable(source: CharSequence) = source as? SpannableStringBuilder ?: SpannableStringBuilder(source)
@@ -216,9 +219,6 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
         setSelection(start + 1)
         owed = start + 1
     }
-
-    /** Where an automatically added closing bracket is waiting. */
-    private var owed = -1
 
     protected fun unpair(): Boolean {
         val i = selectionStart

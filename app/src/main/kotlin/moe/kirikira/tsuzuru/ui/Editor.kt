@@ -116,6 +116,19 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
     private val later = Runnable { commit() }
     private val imageWatcher: (String) -> Unit = { rich.imageChanged(it) }
 
+    private val lit = ArrayList<Pair<ImageView, () -> Boolean>>()
+    private var syncing = false
+    private val saver = Runnable { save() }
+    private val counter = Executors.newSingleThreadExecutor()
+    private val doubleTap = GestureDetector(act, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            if (!reading) return false
+            if (locked) host.toast("这篇文章锁着", "解锁") { keepLocked(false) } else lock(false)
+            return true
+        }
+    })
+    private val importer = Executors.newSingleThreadExecutor()
+
     init {
         val md = Store.read(id)
         val end = MarkdownParser.frontMatterEnd(md)
@@ -232,8 +245,6 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         addView(redoIcon)
         addView(icon(act, R.drawable.ic_more, "更多", p) { act.editorMenu(this@Editor) })
     }
-
-    private val lit = ArrayList<Pair<ImageView, () -> Boolean>>()
 
     private fun tool(res: Int, name: String, on: () -> Boolean = { false }, f: () -> Unit) {
         val v = icon(act, res, name, p, 44) {
@@ -459,8 +470,6 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         if (mode == 2 && user && !syncing) syncScroll(pn, if (pn === richPane) sourcePane else richPane)
     }
 
-    private var syncing = false
-
     private fun blockTop(v: Pane, i: Int): Float {
         val e = v.edit
         val l = e.layout ?: return 0f
@@ -649,7 +658,6 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         postDelayed(saver, 400)
     }
 
-    private val saver = Runnable { save() }
     fun frontMatter() = FrontMatter(front)
 
     fun restore(md: String) {
@@ -672,7 +680,6 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         }
     }
 
-    private val counter = Executors.newSingleThreadExecutor()
     private fun count() {
         val list = blocks
         if (counter.isShutdown) return
@@ -747,14 +754,6 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         }
         if (on) host.hideKeyboard()
     }
-
-    private val doubleTap = GestureDetector(act, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onDoubleTap(e: MotionEvent): Boolean {
-            if (!reading) return false
-            if (locked) host.toast("这篇文章锁着", "解锁") { keepLocked(false) } else lock(false)
-            return true
-        }
-    })
 
     fun keepLocked(on: Boolean) {
         locked = on
@@ -988,8 +987,6 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         save()
         lights()
     }
-
-    private val importer = Executors.newSingleThreadExecutor()
 
     // ---- find ----
 

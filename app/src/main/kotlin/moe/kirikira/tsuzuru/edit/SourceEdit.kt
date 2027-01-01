@@ -31,6 +31,8 @@ private class SourceSpan(val color: Int, val tone: Tone) : CharacterStyle(), Upd
 private class LineState(val end: SourceHighlighter.State)
 
 class SourceEdit(context: Context, style: RichStyle) : BaseEdit(context, style.palette) {
+    private val listRe = Regex("^(\\s*(?:> ?)*)(?:([-*+])(\\s+\\[[ xX]])?|(\\d{1,9})([.)]))?(\\s+)?")
+
     init {
         ready = true
         apply(style)
@@ -76,8 +78,6 @@ class SourceEdit(context: Context, style: RichStyle) : BaseEdit(context, style.p
             if (!all && s > to && old.size == 1 && old[0].end == st) break
         }
     }
-
-    private val listRe = Regex("^(\\s*(?:> ?)*)(?:([-*+])(\\s+\\[[ xX]])?|(\\d{1,9})([.)]))?(\\s+)?")
 
     override fun after(s: Editable, start: Int, before: Int, count: Int) {
         var end = start + count

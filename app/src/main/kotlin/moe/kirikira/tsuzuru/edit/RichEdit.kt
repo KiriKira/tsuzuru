@@ -36,6 +36,11 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
     var onObject: ((Block, offset: Int) -> Unit)? = null
     var onPaste: ((String) -> Unit)? = null
 
+    private val open = setOf(Mark.Bold, Mark.Italic, Mark.Strike, Mark.Sub, Mark.Code)
+    private var down = -1
+    private var downX = 0f
+    private var downY = 0f
+
     init {
         ready = true
         look(style)
@@ -135,8 +140,6 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
     override fun drawBehind(c: Canvas, l: Layout) = rich.drawBehind(c, text, l, l.width)
 
     // ---- typing ----
-
-    private val open = setOf(Mark.Bold, Mark.Italic, Mark.Strike, Mark.Sub, Mark.Code)
 
     private fun marksAt(s: Editable, i: Int): Set<Mark> {
         if (i <= 0 || s[i - 1] == '\n') return emptySet()
@@ -505,10 +508,6 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
     }
 
     // ---- touch ----
-
-    private var down = -1
-    private var downX = 0f
-    private var downY = 0f
 
     /** Line start of the picture, table… or check box under the finger. */
     private fun target(x: Float, y: Float): Int {

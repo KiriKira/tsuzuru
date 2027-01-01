@@ -77,6 +77,16 @@ class Shots : Instrumentation() {
     private fun shot(name: String) {
         val b = uiAutomation.takeScreenshot() ?: return say("no screenshot $name")
         File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        preview(name, b)
+    }
+
+    /** A small copy that fits in the build log, for reviewing without downloading the artifact. */
+    private fun preview(name: String, b: Bitmap) {
+        val soft = b.copy(Bitmap.Config.ARGB_8888, false)
+        val w = if (b.width > 1500) 1000 else 540
+        val s = Bitmap.createScaledBitmap(soft, w, b.height * w / b.width, true)
+        File(out, "small").mkdirs()
+        File(out, "small/$name.webp").outputStream().use { s.compress(Bitmap.CompressFormat.WEBP_LOSSY, 72, it) }
     }
 
     private fun look(v: View, c: Class<*>): View? {
@@ -342,11 +352,25 @@ class Shots : Instrumentation() {
         step("export") {
             val md = Store.read(id)
             var t = SystemClock.uptimeMillis()
-            for (f in Export.picture(targetContext, md, false)) f.copyTo(File(out, "export-${f.name}"), true)
+            val pictures = Export.picture(targetContext, md, false)
             say("long picture ${SystemClock.uptimeMillis() - t} ms")
             t = SystemClock.uptimeMillis()
-            Export.pdf(targetContext, md).let { it.copyTo(File(out, "export.pdf"), true) }
+            val pdf = Export.pdf(targetContext, md)
             say("pdf ${SystemClock.uptimeMillis() - t} ms")
+            for ((i, f) in pictures.withIndex()) {
+                f.copyTo(File(out, "export-${f.name}"), true)
+                preview("45-picture-$i", android.graphics.BitmapFactory.decodeFile(f.path))
+            }
+            pdf.copyTo(File(out, "export.pdf"), true)
+            android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(pdf, android.os.ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
+                say("pdf pages: ${r.pageCount}")
+                for (i in 0 until r.pageCount) r.openPage(i).use { p ->
+                    val b = Bitmap.createBitmap(p.width * 2, p.height * 2, Bitmap.Config.ARGB_8888)
+                    b.eraseColor(-1)
+                    p.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    preview("46-pdf-$i", b)
+                }
+            }
             Export.bundle(targetContext, md).copyTo(File(out, "export.zip"), true)
         }
 
