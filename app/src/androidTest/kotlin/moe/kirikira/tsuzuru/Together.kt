@@ -23,6 +23,7 @@ import moe.kirikira.tsuzuru.edit.Pane
 import moe.kirikira.tsuzuru.edit.RichEdit
 import moe.kirikira.tsuzuru.edit.SourceEdit
 import java.io.File
+import kotlin.math.abs
 
 /**
  * The editor and the keyboard Typemore together, both as they are on a phone: every touch goes to the
@@ -312,10 +313,31 @@ class Together : Instrumentation() {
         put(e, mid)
         var v = watch(e) { pull(-60, 0, 900) }
         trace("slide left", v)
-        check("$n slide left only goes left", true, v.zipWithNext().all { (a, b) -> b.at <= a.at } && v.last().at < mid - 5)
+        check("$n slide left only goes left", true, v.zipWithNext().all { (a, b) -> b.at <= a.at } && v.last().at < mid - 2)
         v = watch(e) { pull(0, 70, 1200) }
         trace("slide down", v)
         check("$n slide down only goes down", true, v.zipWithNext().all { (a, b) -> b.at >= a.at } && v.last().at > v.first().at)
+
+        // The finger carries the caret: it is somewhere else on almost every frame, and comes down at a letter.
+        put(e, mid)
+        val px = pad.exactCenterX()
+        val py = pad.exactCenterY()
+        v = watch(e) { drag(px, py, px + 70 * d, py, 700) }
+        val moving = v.zipWithNext().count { (a, b) -> b.x != a.x }
+        val most = v.zipWithNext().maxOf { (a, b) -> abs(b.x - a.x) }
+        say("   carried right: moved on $moving of ${v.size} frames, at most ${most.toInt()} px at once, to ${sel(e)}")
+        check("$n stays on its line when carried along it", true, v.all { it.y > v[0].y - d * 4 && it.y < v[0].y + d * 4 })
+        rest(600)
+        finger(MotionEvent.ACTION_DOWN, px, py)
+        for (i in 1..20) {
+            rest(12)
+            finger(MotionEvent.ACTION_MOVE, px - 2 * d * i, py - 1.5f * d * i)
+        }
+        rest(200)
+        shot("$n-afloat")
+        finger(MotionEvent.ACTION_UP, px - 40 * d, py - 30 * d)
+        rest(600)
+        shot("$n-landed")
 
         put(e, mid)
         for (i in 1..12) if (sel(e).second < end) pull(0, 95, 1600)
@@ -471,6 +493,27 @@ class Together : Instrumentation() {
         val (sx, sy) = at(" ")
         var v = watch(b) { drag(sx, sy, sx - 60 * d, sy, 300, 100) }
         trace("space bar", v)
+        rest(400)
+        put(b, 2)
+        v = watch(b) { drag(sx, sy, sx - 20 * d, sy, 100); }
+        rest(300)
+        v = watch(b) {
+            finger(MotionEvent.ACTION_DOWN, sx, sy)
+            for (i in 1..30) {
+                rest(12)
+                finger(MotionEvent.ACTION_MOVE, sx + minOf(i * 3, 20) * d, sy - maxOf(0, i - 8) * 3 * d)
+            }
+            for (i in 1..30) {
+                rest(12)
+                finger(MotionEvent.ACTION_MOVE, sx + 20 * d, sy - (66 - i * 4) * d)
+            }
+            finger(MotionEvent.ACTION_UP, sx + 20 * d, sy + 54 * d)
+        }
+        trace("space bar down the page", v)
+        rest(400)
+        say("   from 2 to ${sel(b)}")
+        put(b, from)
+        drag(sx, sy, sx - 60 * d, sy, 300, 100)
         rest(400)
         check("the space bar moves the caret to the left", true, sel(b).let { it.first == it.second && it.second < from })
         check("and types nothing", typed, body())

@@ -201,7 +201,10 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
 
         for (e in listOf(rich, source)) {
             val pn = if (e === rich) richPane else sourcePane
-            e.onEdited = { if (!loading) edited(e) }
+            e.onEdited = {
+                pn.land()
+                if (!loading) edited(e)
+            }
             e.onChanging = { wipe, apart ->
                 if (!loading && active === e) {
                     if (dirty && (apart || wipe != wiping)) commit()
@@ -219,6 +222,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
                 }
             }
             e.onUndo = { if (it) redo() else undo() }
+            e.onDrift = pn::drift
             pn.onScroll = { dy, user -> scrolled(pn, dy, user) }
             pn.setOnTouchListener(null)
             if (android.os.Build.VERSION.SDK_INT >= 31) e.setOnReceiveContentListener(arrayOf("image/*")) { _, c -> received(c) }

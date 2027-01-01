@@ -46,6 +46,9 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
     var onCaret: (() -> Unit)? = null
     var onUndo: ((redo: Boolean) -> Unit)? = null
 
+    /** A finger on the keyboard carries the caret along, so many dp further, and is still [down] or not. */
+    var onDrift: ((dx: Float, dy: Float, down: Boolean) -> Unit)? = null
+
     /** Search results, drawn under the text. */
     var hits: List<IntRange> = emptyList()
     var hit = -1
@@ -129,7 +132,10 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
         val base = super.onCreateInputConnection(info) ?: return null
         batches = 0
         // Undoing may change only how the text looks, which a keyboard cannot see. This tells it that the menu entry is enough.
-        info.extras = (info.extras ?: Bundle()).apply { putBoolean("dev.typemore.ime.UNDO", true) }
+        info.extras = (info.extras ?: Bundle()).apply {
+            putBoolean("dev.typemore.ime.UNDO", true)
+            putBoolean(DRIFT, true)
+        }
         return object : InputConnectionWrapper(base, true) {
             private inline fun spell(f: () -> Boolean): Boolean {
                 spelling = true
@@ -181,6 +187,31 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
     private fun keepInside() {
         val last = text.length - closing
         if (closing > 0 && last >= 0 && selectionStart == selectionEnd && selectionEnd > last) setSelection(last)
+    }
+
+    override fun onPrivateIMECommand(action: String?, data: Bundle?): Boolean {
+        if (action != DRIFT || data == null) return super.onPrivateIMECommand(action, data)
+        onDrift?.invoke(data.getFloat("x"), data.getFloat("y"), data.getBoolean("down"))
+        return true
+    }
+
+    /** Behind the last character of the article. */
+    val end get() = max(0, text.length - closing)
+
+    private fun Layout.lineNear(y: Float) = min(getLineForVertical((y - extendedPaddingTop).toInt()), getLineForOffset(end))
+
+    /** The place between two characters that is nearest to a point of this view. */
+    fun nearest(x: Float, y: Float): Int {
+        val l = layout ?: return 0
+        return l.getOffsetForHorizontal(l.lineNear(y), x - compoundPaddingLeft).coerceIn(0, end)
+    }
+
+    /** Where the text of the line at [y] begins and ends, as tall as a caret in it. */
+    fun lineAt(y: Float): RectF? {
+        val l = layout ?: return null
+        val line = l.lineNear(y)
+        val at = caretRect(l.getLineStart(line)) ?: return null
+        return RectF(l.getLineLeft(line) + compoundPaddingLeft, at.top, l.getLineRight(line) + compoundPaddingLeft, at.bottom)
     }
 
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
@@ -328,6 +359,7 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
     }
 
     companion object {
+        private const val DRIFT = "dev.typemore.ime.DRIFT"
         val PAIRS = mapOf('(' to ')', '[' to ']', '{' to '}', '（' to '）', '「' to '」', '『' to '』', '【' to '】', '《' to '》', '“' to '”', '‘' to '’')
         private const val CLOSERS = ")]}）」』】》”’，。、；：！？,.;:!?"
     }

@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.PointF
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -106,6 +107,12 @@ class Pane(context: Context, val edit: BaseEdit) : ScrollView(context) {
     private var mover: ValueAnimator? = null
     private var placed = -1
 
+    /** Where the caret floats while a finger on the keyboard carries it, in the editor's coordinates. */
+    private var afloat: PointF? = null
+
+    /** Where it would come down. */
+    private val shade = View(context)
+
     /** Space covered by bars and the keyboard. */
     var coverTop = 0
     var coverBottom = 0
@@ -119,9 +126,12 @@ class Pane(context: Context, val edit: BaseEdit) : ScrollView(context) {
         isFillViewport = true
         clipToPadding = false
         holder.addView(edit, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        holder.addView(shade, FrameLayout.LayoutParams((2 * d).toInt().coerceAtLeast(2), (20 * d).toInt()))
         holder.addView(caret, FrameLayout.LayoutParams((2 * d).toInt().coerceAtLeast(2), (20 * d).toInt()))
         caret.visibility = INVISIBLE
-        caret.color = edit.palette.accent
+        shade.visibility = INVISIBLE
+        shade.pivotY = 0f
+        recolour()
         column.addView(holder, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1f))
         addView(column, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         edit.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (l != ol || t != ot || r != or || b != ob) post { moveCaret(true) } }
@@ -130,6 +140,7 @@ class Pane(context: Context, val edit: BaseEdit) : ScrollView(context) {
     fun header(v: View) = column.addView(v, 0, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     fun recolour() {
         caret.color = edit.palette.accent
+        shade.setBackgroundColor(edit.palette.accent and 0xFFFFFF or 0x59000000)
     }
 
     /** The padding lives on the editor, so a tap anywhere in the blank end starts writing. */
@@ -139,17 +150,70 @@ class Pane(context: Context, val edit: BaseEdit) : ScrollView(context) {
         val show = edit.hasFocus() && edit.selectionStart == edit.selectionEnd && edit.isCursorVisible && edit.isEnabled
         val r = if (show) edit.caretRect() else null
         if (r == null) {
+            afloat = null
+            shade.visibility = INVISIBLE
             caret.hide()
             placed = -1
+            return
+        }
+        afloat?.let {
+            shade.translationX = r.left - shade.width / 2f
+            shade.translationY = r.top
+            shade.scaleY = r.height() / max(1, shade.height)
+            shade.visibility = VISIBLE
+            caret.place(it.x - caret.width / 2f, it.y - r.height() * .56f, r.height() * 1.12f, true)
+            placed = edit.selectionEnd
             return
         }
         caret.place(r.left - caret.width / 2f, r.top, r.height(), jump || placed < 0)
         placed = edit.selectionEnd
     }
 
+    /**
+     * Carries the caret [dx], [dy] dp along with a finger on the keyboard. It floats freely over the text, and the
+     * real one keeps to the nearest place between two letters, where the floating one comes down in the end.
+     */
+    fun drift(dx: Float, dy: Float, down: Boolean) {
+        if (afloat == null && !down) return
+        val at = afloat ?: edit.caretRect()?.let { PointF(it.left, it.centerY()) } ?: return
+        mover?.cancel()
+        // Beside a short line it does not have to come all the way back first.
+        val slack = 8 * d
+        if (dx != 0f) edit.lineAt(at.y)?.let { at.x = at.x.coerceIn(it.left - slack, max(it.left, it.right) + slack) }
+        at.x = (at.x + dx * d).coerceIn(edit.compoundPaddingLeft - slack, edit.width - edit.compoundPaddingRight + slack)
+        at.y += dy * d
+        val first = edit.caretRect(0)
+        val last = edit.caretRect(edit.end)
+        if (first != null && last != null) at.y = at.y.coerceIn(first.centerY(), max(first.centerY(), last.centerY()))
+        // Going sideways it settles in the middle of its line.
+        if (dy == 0f) edit.lineAt(at.y)?.let { at.y += (it.centerY() - at.y) * .2f }
+        afloat = at
+        val to = edit.nearest(at.x, at.y)
+        if (edit.selectionStart != to || edit.selectionEnd != to) edit.setSelection(to) else moveCaret()
+        if (!down) {
+            land()
+            return
+        }
+        // The page moves under it as far as it would leave the visible part.
+        val y = holder.top + at.y
+        val gap = 40 * d
+        val above = y - gap - scrollY - coverTop
+        val below = y + gap - scrollY - height + coverBottom
+        if (above < 0) scrollBy(0, above.toInt()) else if (below > 0) scrollBy(0, below.toInt())
+    }
+
+    /** Ends that, with the caret where it would come down. */
+    fun land() {
+        if (afloat == null) return
+        afloat = null
+        shade.visibility = INVISIBLE
+        moveCaret()
+        follow()
+    }
+
     /** Keeps the caret in the visible part, or at a fixed height in typewriter mode. */
     fun follow(animate: Boolean = true) {
-        if (touching || !edit.hasFocus()) return
+        if (touching || afloat != null || !edit.hasFocus()) return
         val r = edit.caretRect() ?: return
         val top = holder.top + r.top
         val bottom = holder.top + r.bottom
@@ -220,6 +284,7 @@ class Pane(context: Context, val edit: BaseEdit) : ScrollView(context) {
             MotionEvent.ACTION_DOWN -> {
                 touching = true
                 flinging = false
+                land()
                 mover?.cancel()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touching = false
