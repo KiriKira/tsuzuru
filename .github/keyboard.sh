@@ -30,7 +30,7 @@ for _ in $(seq 30); do adb shell run-as $K ls files 2> /dev/null | grep -q '^zh'
 adb logcat -c
 timeout 300 adb shell am instrument -w -e phase "$2" moe.kirikira.tsuzuru.test/moe.kirikira.tsuzuru.Together | tee "shots/$2.txt"
 adb pull /sdcard/Android/data/moe.kirikira.tsuzuru/files/shots/. shots/ > /dev/null
-adb logcat -d -s AndroidRuntime:E tsuzuru:E | tail -40
+adb logcat -d -s AndroidRuntime:E tsuzuru:E Choreographer:I | tail -40
 # Small copies go to the log as text, so the run can be reviewed from the log alone.
 for f in shots/small/*.webp; do
   [ -e "$f" ] && echo "@@ $(basename "$f") $(base64 -w0 "$f")"

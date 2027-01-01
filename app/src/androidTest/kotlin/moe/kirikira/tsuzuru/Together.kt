@@ -327,6 +327,12 @@ class Together : Instrumentation() {
         // The last place that is still on this line.
         leap("$n end of the line", e, mid, .96f, .5f, ui { e.layout.getLineEnd(k) } - 1)
 
+        ui {
+            e.setOnKeyListener { _, code, k ->
+                if (k.action == android.view.KeyEvent.ACTION_DOWN) say("   key $code at ${e.selectionStart},${e.selectionEnd}, window ${e.hasWindowFocus()}")
+                false
+            }
+        }
         val s = text.indexOf("我们沿着")
         put(e, s + 3)
         twice(.5f, .5f)
@@ -404,7 +410,7 @@ class Together : Instrumentation() {
         say("   undone three times: ${body()}")
 
         // What only changes how it looks: the keyboard cannot see that it was undone.
-        open("---\ntitle: \"样式\"\n---\n\n## 标题\n\n第一段文字在这里。\n\n最后。\n")
+        open("---\ntitle: \"样式\"\n---\n\n开头。\n\n## 标题\n\n第一段文字在这里。\n\n最后。\n")
         val b = find<RichEdit>()!!
         show(b)
         put(b, ui { b.text.indexOf("最后。") } + 3)
@@ -425,13 +431,13 @@ class Together : Instrumentation() {
         check("redo makes it bold again", bold, body())
         key("undo", 900)
         check("undo once more", typed, body())
-        put(b, 0)
+        put(b, ui { b.text.indexOf("标题") })
         key("del", 900)
         say("   deleted at the start of the heading: ${body().replace("\n\n", " / ")}")
         shot("t-heading")
         key("undo", 900)
         check("undo makes it a heading again", typed, body())
-        put(b, 0)
+        put(b, ui { b.text.indexOf("标题") })
         key("del", 900)
         key("back", 900)
         check("so does the button to take it back", typed, body())
