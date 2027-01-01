@@ -43,7 +43,7 @@ class Shots : Instrumentation() {
     override fun onCreate(args: Bundle?) {
         super.onCreate(args)
         only = args?.getString("only")
-        launch()
+        start()
     }
 
     private fun say(s: String) {
