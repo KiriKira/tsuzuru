@@ -8,7 +8,7 @@ adb install -r app/build/outputs/apk/androidTest/bench/app-bench-androidTest.apk
 # The phone does this by itself after a day or so.
 adb shell cmd package compile -m speed -f moe.kirikira.tsuzuru
 adb logcat -c
-timeout 600 adb shell am instrument -w moe.kirikira.tsuzuru.test/moe.kirikira.tsuzuru.Shots | tee shots/instrument.txt
+timeout 600 adb shell am instrument -w ${ONLY:+-e only $ONLY} moe.kirikira.tsuzuru.test/moe.kirikira.tsuzuru.Shots | tee shots/instrument.txt
 adb pull /sdcard/Android/data/moe.kirikira.tsuzuru/files/shots/. shots/ >/dev/null
 adb logcat -d -s AndroidRuntime:E shots:I tsuzuru:E > shots/logcat.txt
 cat shots/logcat.txt | tail -60
@@ -16,6 +16,8 @@ cat shots/logcat.txt | tail -60
 for f in shots/small/*.webp; do
   [ -e "$f" ] && echo "@@ $(basename "$f") $(base64 -w0 "$f")"
 done
+
+if [ -n "${ONLY:-}" ]; then grep -q "^OK" shots/instrument.txt; exit; fi
 
 # The shrunk release is what people install, so it has to open an article with everything in it too.
 adb logcat -c

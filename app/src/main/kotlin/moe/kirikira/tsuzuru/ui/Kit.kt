@@ -195,6 +195,14 @@ class Segments(c: Context, val p: Palette, private val items: List<Any>, selecte
         tint()
     }
 
+    /** Other pictures for the same choices. */
+    fun icon(i: Int, res: Int) = (cells.getChildAt(i) as ImageView).setImageResource(res)
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        post { marker.translationX = selected * marker.width.toFloat() }
+    }
+
     fun select(i: Int) {
         selected = i
         tint()
@@ -254,7 +262,7 @@ class Sheet(private val host: Host, title: String?, private val p: Palette = hos
         panel.background = rounded(p.raised, dp(22).toFloat())
         panel.clipToOutline = true
         panel.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height + (if (wide()) 0 else dp(30)), dp(22).toFloat())
+            override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height + (if (card()) 0 else dp(30)), dp(22).toFloat())
         }
         val grip = View(context).apply { background = rounded(p.border, dp(2).toFloat()) }
         panel.addView(grip, lp(dp(36), dp(4)).m(0, dp(10), 0, dp(6)).apply { gravity = Gravity.CENTER_HORIZONTAL })
@@ -267,8 +275,17 @@ class Sheet(private val host: Host, title: String?, private val p: Palette = hos
 
     private fun wide() = resources.configuration.screenWidthDp >= 640
 
+    /** A card in the middle; otherwise a sheet at the bottom, also on the lower half of a phone standing like a laptop. */
+    private fun card() = wide() && host.fold?.vertical != false
+
     private fun place() {
-        panel.layoutParams = LayoutParams(if (wide()) dp(520) else MATCH_PARENT, WRAP_CONTENT, if (wide()) Gravity.CENTER else Gravity.BOTTOM)
+        // Half folded, a card keeps to one side of the crease.
+        val f = host.fold?.takeIf { it.vertical && wide() }
+        val room = host.width - (f?.at ?: 0)
+        val w = if (f != null) min(dp(520), room - dp(32)) else dp(520)
+        panel.layoutParams = LayoutParams(if (wide()) w else MATCH_PARENT, WRAP_CONTENT, if (f != null) Gravity.CENTER_VERTICAL or Gravity.LEFT else if (card()) Gravity.CENTER else Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            if (f != null) leftMargin = f.at + (room - w) / 2
+        }
     }
 
     override fun onMeasure(w: Int, h: Int) {
@@ -276,9 +293,9 @@ class Sheet(private val host: Host, title: String?, private val p: Palette = hos
         val inset = host.insets
         val bottom = max(inset.ime, inset.bottom)
         val lp = panel.layoutParams as LayoutParams
-        lp.topMargin = inset.top + dp(24)
-        lp.bottomMargin = if (wide()) bottom else 0
-        panel.setPadding(0, 0, 0, if (wide()) 0 else bottom)
+        lp.topMargin = max(inset.top + dp(24), host.fold?.takeIf { !it.vertical && inset.ime == 0 }?.let { it.at + dp(8) } ?: 0)
+        lp.bottomMargin = if (card()) bottom else 0
+        panel.setPadding(0, 0, 0, if (card()) 0 else bottom)
         super.onMeasure(w, h)
     }
 
@@ -410,6 +427,9 @@ abstract class Host(context: Context) : FrameLayout(context) {
     abstract val palette: Palette
     var insets = Insets()
         protected set
+
+    /** Set while the phone stands half folded. */
+    open var fold: Fold? = null
     abstract fun push(l: Layer)
     abstract fun pop(l: Layer)
     abstract fun hideKeyboard()
