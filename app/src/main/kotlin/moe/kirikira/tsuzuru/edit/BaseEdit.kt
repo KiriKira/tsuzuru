@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.text.LineBreaker
+import android.os.Bundle
 import android.text.Editable
 import android.text.InputType
 import android.text.Layout
@@ -16,8 +17,11 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedText
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
+import android.view.inputmethod.SurroundingText
 import android.widget.EditText
 import moe.kirikira.tsuzuru.data.Prefs
 import moe.kirikira.tsuzuru.ui.Palette
@@ -36,8 +40,14 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
     private var dragging = false
 
     var onEdited: (() -> Unit)? = null
+
+    /** Before the writer changes anything: [wipe] if characters only go, [apart] if it is to be undone on its own. */
+    var onChanging: ((wipe: Boolean, apart: Boolean) -> Unit)? = null
     var onCaret: (() -> Unit)? = null
     var onUndo: ((redo: Boolean) -> Unit)? = null
+
+    /** A finger on the keyboard carries the caret along, so many dp further, and is still [down] or not. */
+    var onDrift: ((dx: Float, dy: Float, down: Boolean) -> Unit)? = null
 
     /** Search results, drawn under the text. */
     var hits: List<IntRange> = emptyList()
@@ -73,7 +83,9 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
             private var n = 0
             private var was = 0
             override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
-                if (ready && !internal) before(text, start, count, after)
+                if (!ready || internal) return
+                onChanging?.invoke(count > 0 && after == 0 && !spelling && batches == 0, count > 0 && selectionStart != selectionEnd)
+                before(text, start, count, after)
             }
 
             override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
@@ -112,14 +124,94 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
 
     val composing: Boolean get() = BaseInputConnection.getComposingSpanStart(text).let { it >= 0 && it != BaseInputConnection.getComposingSpanEnd(text) }
 
+    /** The keyboard is changing what is being spelled, such as pinyin. That is no deleting, even if nothing is left. */
+    private var spelling = false
+    private var batches = 0
+
     override fun onCreateInputConnection(info: EditorInfo): InputConnection? {
         val base = super.onCreateInputConnection(info) ?: return null
+        batches = 0
+        // Undoing may change only how the text looks, which a keyboard cannot see. This tells it that the menu entry is enough.
+        info.extras = (info.extras ?: Bundle()).apply {
+            putBoolean("dev.typemore.ime.UNDO", true)
+            putBoolean(DRIFT, true)
+        }
         return object : InputConnectionWrapper(base, true) {
+            private inline fun spell(f: () -> Boolean): Boolean {
+                spelling = true
+                try {
+                    return f()
+                } finally {
+                    spelling = false
+                }
+            }
+
+            override fun setComposingText(t: CharSequence?, at: Int) = spell { super.setComposingText(t, at) }
+            override fun commitText(t: CharSequence?, at: Int) = if (composing) spell { super.commitText(t, at) } else super.commitText(t, at)
+            override fun beginBatchEdit(): Boolean {
+                batches++
+                return super.beginBatchEdit()
+            }
+
+            override fun endBatchEdit(): Boolean {
+                if (batches > 0) batches--
+                return super.endBatchEdit()
+            }
+
             override fun deleteSurroundingText(before: Int, after: Int): Boolean {
                 if (before == 1 && after == 0 && !composing && selectionStart == selectionEnd && backspace()) return true
                 return super.deleteSurroundingText(before, after)
             }
+
+            override fun setSelection(start: Int, end: Int) = super.setSelection(start, end).also { keepInside() }
+
+            // Keyboards look here whether there is anywhere left to go, and what there is to select.
+            override fun getTextAfterCursor(n: Int, flags: Int): CharSequence? = super.getTextAfterCursor(n, flags)?.let { visible(it, max(selectionStart, selectionEnd) + it.length) }
+            override fun getExtractedText(r: ExtractedTextRequest?, flags: Int): ExtractedText? = super.getExtractedText(r, flags)?.apply { text = text?.let { visible(it, startOffset + it.length) } }
+
+            @android.annotation.TargetApi(31)
+            override fun getSurroundingText(before: Int, after: Int, flags: Int): SurroundingText? = super.getSurroundingText(before, after, flags)?.let {
+                val t = visible(it.text, it.offset + it.text.length)
+                if (t === it.text || it.offset < 0) it else SurroundingText(t, min(it.selectionStart, t.length), min(it.selectionEnd, t.length), it.offset)
+            }
+
+            private fun visible(t: CharSequence, end: Int) = if (closing > 0 && end > text.length - closing && t.isNotEmpty()) t.subSequence(0, t.length - 1) else t
         }
+    }
+
+    /** How many line breaks at the very end are not part of the article. The caret stays before them. */
+    protected open val closing get() = 0
+
+    private val inside = Runnable { keepInside() }
+
+    private fun keepInside() {
+        val last = text.length - closing
+        if (closing > 0 && last >= 0 && selectionStart == selectionEnd && selectionEnd > last) setSelection(last)
+    }
+
+    override fun onPrivateIMECommand(action: String?, data: Bundle?): Boolean {
+        if (action != DRIFT || data == null) return super.onPrivateIMECommand(action, data)
+        onDrift?.invoke(data.getFloat("x"), data.getFloat("y"), data.getBoolean("down"))
+        return true
+    }
+
+    /** Behind the last character of the article. */
+    val end get() = max(0, text.length - closing)
+
+    private fun Layout.lineNear(y: Float) = min(getLineForVertical((y - extendedPaddingTop).toInt()), getLineForOffset(end))
+
+    /** The place between two characters that is nearest to a point of this view. */
+    fun nearest(x: Float, y: Float): Int {
+        val l = layout ?: return 0
+        return l.getOffsetForHorizontal(l.lineNear(y), x - compoundPaddingLeft).coerceIn(0, end)
+    }
+
+    /** Where the text of the line at [y] begins and ends, as tall as a caret in it. */
+    fun lineAt(y: Float): RectF? {
+        val l = layout ?: return null
+        val line = l.lineNear(y)
+        val at = caretRect(l.getLineStart(line)) ?: return null
+        return RectF(l.getLineLeft(line) + compoundPaddingLeft, at.top, l.getLineRight(line) + compoundPaddingLeft, at.bottom)
     }
 
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
@@ -132,7 +224,7 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
             onUndo?.invoke(true)
             return true
         }
-        return super.onKeyDown(code, e)
+        return super.onKeyDown(code, e).also { keepInside() }
     }
 
     override fun onTextContextMenuItem(id: Int): Boolean {
@@ -145,7 +237,13 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
 
     override fun onSelectionChanged(s: Int, e: Int) {
         super.onSelectionChanged(s, e)
-        if (ready) onCaret?.invoke()
+        if (!ready) return
+        // A finger or a handle went there. Not right away: an edit that is going on passes through here as well.
+        if (s == e && e > text.length - closing) {
+            removeCallbacks(inside)
+            post(inside)
+        }
+        onCaret?.invoke()
     }
 
     override fun onFocusChanged(focused: Boolean, direction: Int, prev: Rect?) {
@@ -261,6 +359,7 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
     }
 
     companion object {
+        private const val DRIFT = "dev.typemore.ime.DRIFT"
         val PAIRS = mapOf('(' to ')', '[' to ']', '{' to '}', '（' to '）', '「' to '」', '『' to '』', '【' to '】', '《' to '》', '“' to '”', '‘' to '’')
         private const val CLOSERS = ")]}）」』】》”’，。、；：！？,.;:!?"
     }

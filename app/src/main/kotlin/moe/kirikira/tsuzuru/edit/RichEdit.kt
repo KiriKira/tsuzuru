@@ -69,6 +69,9 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
         }
     }
 
+    /** Every line ends with a break here, the last one too. */
+    override val closing get() = 1
+
     override fun sizeAt(offset: Int) = rich.spanAt(text, offset.coerceAtMost(text.length - 1))?.textSize ?: textSize
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
@@ -344,6 +347,7 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
 
     /** A structural edit by the program on the writer's behalf. */
     private inline fun change(at: Int, f: () -> Unit) {
+        onChanging?.invoke(false, true)
         internally {
             f()
             rich.renumber(text)
@@ -395,6 +399,7 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
             onCaret?.invoke()
             return
         }
+        onChanging?.invoke(false, true)
         internally {
             if (mark in now) for (m in text.getSpans(a, b, MarkSpan::class.java)) {
                 if (m.mark == mark) cut(text, m, a, b)
@@ -412,6 +417,7 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
     }
 
     fun setLink(from: Int, to: Int, label: String, url: String) {
+        onChanging?.invoke(false, true)
         internally {
             val t = text
             if (t.substring(from, to) != label) t.replace(from, to, label)
@@ -502,6 +508,7 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
 
     /** Adds blocks after the caret's block, replacing it when it is empty. */
     fun insert(blocks: List<Block>) {
+        onChanging?.invoke(false, true)
         internally {
             val t = text
             val i = min(selectionEnd, t.length - 1).coerceAtLeast(0)
@@ -529,6 +536,7 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
 
     /** Replaces the object at [offset]; an empty list removes it. */
     fun replaceObject(offset: Int, blocks: List<Block>) {
+        onChanging?.invoke(false, true)
         internally {
             val t = text
             val s = t.lineStart(offset)

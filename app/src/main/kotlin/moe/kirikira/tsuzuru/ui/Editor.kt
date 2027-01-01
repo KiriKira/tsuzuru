@@ -102,6 +102,12 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
 
     private val undo = ArrayDeque<Step>()
     private val redo = ArrayDeque<Step>()
+
+    /** What is not recorded yet only takes characters away. */
+    private var wiping = false
+
+    /** When such a step was recorded last, 0 if anything else has happened since. */
+    private var wiped = 0L
     private var caret = info.caret
     private var dirty = false
     private var firstEdit = 0L
@@ -166,7 +172,9 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             includeFontPadding = false
             setLineSpacing(0f, 1.2f)
             textCursorDrawable = rounded(p.accent, act.d).apply { setSize(dp(2), 0) }
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            // The second one tells keyboards that up and down lead somewhere, without making it a field for several lines.
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE
+            setOnFocusChangeListener { _, on -> if (on) pane.glide(0, true) }
             // Wraps on screen, yet Enter moves on to the article.
             setHorizontallyScrolling(false)
             maxLines = 6
@@ -193,7 +201,18 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
 
         for (e in listOf(rich, source)) {
             val pn = if (e === rich) richPane else sourcePane
-            e.onEdited = { if (!loading) edited(e) }
+            e.onEdited = {
+                pn.land()
+                if (!loading) edited(e)
+            }
+            e.onChanging = { wipe, apart ->
+                if (!loading && active === e) {
+                    if (dirty && (apart || wipe != wiping)) commit()
+                    wiping = wipe
+                    // Undoing leads back to here, not to where something was written before.
+                    if (!dirty) caret = caretInSource()
+                }
+            }
             e.onCaret = {
                 if (!loading) {
                     if (e.hasFocus() && active !== e) activate(e)
@@ -203,6 +222,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
                 }
             }
             e.onUndo = { if (it) redo() else undo() }
+            e.onDrift = pn::drift
             pn.onScroll = { dy, user -> scrolled(pn, dy, user) }
             pn.setOnTouchListener(null)
             if (android.os.Build.VERSION.SDK_INT >= 31) e.setOnReceiveContentListener(arrayOf("image/*")) { _, c -> received(c) }
@@ -697,10 +717,18 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             lights()
             return
         }
+        val was = body
         body = next
         if (active === source) map(MarkdownParser.parse(body).let { tail = it.tail; it.blocks }, false)
         val at = caretInSource()
-        undo.addLast(Step(e, caret, at))
+        val now = System.currentTimeMillis()
+        val last = undo.lastOrNull()
+        // Deleting goes on key by key with pauses in between, and comes back in one.
+        if (last != null && wiping && now - wiped < 8000 && e.start <= last.edit.start + last.edit.inserted.length && e.start + e.removed.length >= last.edit.start) {
+            undo.removeLast()
+            Edit.between(last.edit.undo(was), next)?.let { undo.addLast(Step(it, last.before, at)) }
+        } else undo.addLast(Step(e, caret, at))
+        wiped = if (wiping) now else 0
         if (undo.size > 500) undo.removeFirst()
         redo.clear()
         caret = at
@@ -775,6 +803,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
 
     private fun undo() {
         commit()
+        wiped = 0
         val s = undo.removeLastOrNull() ?: return
         redo.addLast(s)
         become(s.edit.undo(body), s.before)
@@ -782,6 +811,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
 
     private fun redo() {
         commit()
+        wiped = 0
         val s = redo.removeLastOrNull() ?: return
         undo.addLast(s)
         become(s.edit.apply(body), s.after)
@@ -804,6 +834,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
     fun replaceBody(md: String, at: Int = caret) {
         commit()
         val e = Edit.between(body, md) ?: return
+        wiped = 0
         undo.addLast(Step(e, caret, at))
         redo.clear()
         become(md, at)
@@ -1156,6 +1187,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         val shift = Regex(Regex.escape(local)).findAll(body.substring(0, min(at, body.length))).count() * (url.length - local.length)
         // The same picture is already on screen; only its address changes.
         rich.replaceUrl(local, url)
+        wiped = 0
         undo.addLast(Step(Edit.between(body, next)!!, at, at + shift))
         body = next
         if (mode != 1) readRich() else map(MarkdownParser.parse(body).blocks, false)

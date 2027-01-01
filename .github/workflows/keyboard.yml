@@ -1,0 +1,112 @@
+name: with the keyboard
+
+# The editor and the keyboard Typemore on one emulator, see .github/keyboard.sh.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Typemore 的分支或提交，不填就用同名分支，没有就用 main
+  push:
+    branches: ['claude/project-thread-6gy40j']
+
+concurrency:
+  group: keyboard-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  keyboard:
+    runs-on: ubuntu-latest
+    steps:
+      # Changes that belong together are on branches of the same name.
+      - id: ref
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          if [ -z "$REF" ]; then
+            REF=main
+            ! git ls-remote --exit-code --heads https://github.com/KiriKira/typemore "$GITHUB_REF_NAME" > /dev/null || REF=$GITHUB_REF_NAME
+          fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          repository: KiriKira/typemore
+          ref: ${{ steps.ref.outputs.ref }}
+      - id: at
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - id: apk
+        uses: actions/cache@v6
+        with:
+          path: keyboard.apk
+          key: keyboard-${{ steps.at.outputs.sha }}
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 8.14.3
+      - if: steps.apk.outputs.cache-hit != 'true'
+        run: |
+          rustup target add x86_64-linux-android
+          scripts/build-native.sh x86_64 &
+          gradle --console=plain :app:compileDebugKotlin -Pabis=x86_64
+          wait $!
+          gradle --console=plain :app:assembleDebug -Pabis=x86_64
+          cp app/build/outputs/apk/debug/app-debug.apk keyboard.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: keyboard
+          path: keyboard.apk
+          compression-level: 0
+
+  editor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+      - run: |
+          ./gradlew :app:assembleBench :app:assembleBenchAndroidTest -Pdevice=Together
+          mkdir apps && cp app/build/outputs/apk/bench/app-bench.apk app/build/outputs/apk/androidTest/bench/app-bench-androidTest.apk apps/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: editor
+          path: apps/
+          compression-level: 0
+
+  together:
+    needs: [keyboard, editor]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [writing, markdown, split, typing, notes]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: apps
+          merge-multiple: true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/keyboard.sh apps ${{ matrix.phase }}
