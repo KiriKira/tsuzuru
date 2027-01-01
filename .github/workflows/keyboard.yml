@@ -1,0 +1,65 @@
+name: with the keyboard
+
+# The editor and the keyboard Typemore on one emulator, see .github/keyboard.sh.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Typemore 的分支或提交
+        default: main
+  push:
+    branches: ['claude/project-thread-6gy40j']
+
+concurrency:
+  group: keyboard-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  together:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: KiriKira/typemore
+          ref: ${{ inputs.ref || 'main' }}
+          path: typemore
+      - id: at
+        run: echo "sha=$(git -C typemore rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - id: apk
+        uses: actions/cache@v6
+        with:
+          path: keyboard.apk
+          key: keyboard-${{ steps.at.outputs.sha }}
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build the keyboard
+        if: steps.apk.outputs.cache-hit != 'true'
+        working-directory: typemore
+        run: |
+          rustup target add x86_64-linux-android
+          scripts/build-native.sh x86_64
+          gradle --console=plain :app:assembleDebug -Pabis=x86_64
+          cp app/build/outputs/apk/debug/app-debug.apk ../keyboard.apk
+      - run: ./gradlew :app:assembleBench :app:assembleBenchAndroidTest
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/keyboard.sh keyboard.apk

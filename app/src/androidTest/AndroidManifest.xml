@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Besides Shots, which Gradle adds: this one types on a real keyboard app. See .github/keyboard.sh. -->
+    <instrumentation
+        android:name="moe.kirikira.tsuzuru.Together"
+        android:targetPackage="moe.kirikira.tsuzuru" />
+</manifest>
