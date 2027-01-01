@@ -170,11 +170,27 @@ class Together : Instrumentation() {
         poke(x, y, 900)
     }
 
+    /** The emulator may be a second behind. */
+    private fun until(ok: () -> Boolean) {
+        for (i in 1..60) if (ok()) return else rest(50)
+    }
+
+    /** One tap, and the time it takes until the caret or the focus has moved. */
+    private fun go(e: BaseEdit, x: Float, y: Float) {
+        val was = sel(e) to ui { act.currentFocus }
+        poke(x, y, 0)
+        until { sel(e) to ui { act.currentFocus } != was }
+        rest(300)
+    }
+
     /** The same from [from], where it should lead to [want]. A slow emulator may pull the two taps apart, so it gets three tries. */
     private fun leap(name: String, e: BaseEdit, from: Int, x: Float, y: Float, want: Int) {
         for (i in 1..3) {
             put(e, from)
-            twice(x, y)
+            poke(x, y, 50)
+            poke(x, y, 0)
+            until { sel(e).second == want }
+            rest(500)
             if (sel(e).second == want) break
             say("   $name: ${sel(e)} at try $i")
         }
@@ -202,12 +218,13 @@ class Together : Instrumentation() {
     private fun watch(e: BaseEdit, f: () -> Unit): List<Frame> {
         val v = ArrayList<Frame>()
         val pane = ui { var p = e.parent; while (p !is Pane) p = p.parent; p }
-        val caret = ui { (e.parent as ViewGroup).getChildAt(1) }
+        val caret = ui { (e.parent as ViewGroup).let { it.getChildAt(it.childCount - 1) } }
         var on = true
         val cb = object : Choreographer.FrameCallback {
             override fun doFrame(t: Long) {
+                if (!on) return
                 v += Frame(t / 1_000_000, e.selectionEnd, caret.translationX, caret.translationY, pane.scrollY)
-                if (on) Choreographer.getInstance().postFrameCallback(this)
+                Choreographer.getInstance().postFrameCallback(this)
             }
         }
         ui { Choreographer.getInstance().postFrameCallback(cb) }
@@ -280,16 +297,16 @@ class Together : Instrumentation() {
 
         val mid = text.indexOf("慢慢走") + 120
         put(e, mid)
-        poke(.93f, .5f)
+        go(e, .93f, .5f)
         check("$n right", mid + 1, sel(e).second)
-        poke(.07f, .5f)
-        poke(.07f, .5f)
+        go(e, .07f, .5f)
+        go(e, .07f, .5f)
         check("$n left twice", mid - 1, sel(e).second)
         val l = line(e)
-        poke(.5f, .08f)
+        go(e, .5f, .08f)
         check("$n up", l - 1, line(e))
-        poke(.5f, .92f)
-        poke(.5f, .92f)
+        go(e, .5f, .92f)
+        go(e, .5f, .92f)
         check("$n down twice", l + 1, line(e))
 
         put(e, mid)
@@ -336,20 +353,21 @@ class Together : Instrumentation() {
         val s = text.indexOf("我们沿着")
         put(e, s + 3)
         twice(.5f, .5f)
+        until { sel(e).first != sel(e).second }
         check("$n sentence", "我们沿着堤岸慢慢走，谁也没有说话。", ui { e.text.substring(e.selectionStart, e.selectionEnd) })
         shot("$n-sentence")
-        poke(.07f, .5f)
+        go(e, .07f, .5f)
         check("$n a step leaves the selection", s to s, sel(e))
 
         // Over the edge: into the title and back.
         put(e, 0)
-        poke(.5f, .08f, 900)
+        go(e, .5f, .08f)
         say("   up from the start: focus in ${ui { act.currentFocus?.javaClass?.simpleName + " " + (act.currentFocus === e) }}")
         shot("$n-title")
         if (ui { act.currentFocus !== e }) {
             if (openPad()) {
-                poke(.5f, .92f, 900)
-                poke(.5f, .92f, 900)
+                go(e, .5f, .92f)
+                go(e, .5f, .92f)
                 check("$n down from the title", true, ui { e.hasFocus() })
             } else say("   no touchpad in the title")
         }
