@@ -16,4 +16,27 @@ cat shots/logcat.txt | tail -60
 for f in shots/small/*.webp; do
   [ -e "$f" ] && echo "@@ $(basename "$f") $(base64 -w0 "$f")"
 done
+
+# The shrunk release is what people install, so it has to open an article with everything in it too.
+adb logcat -c
+adb install -r app/build/outputs/apk/release/app-release.apk || exit 1
+adb shell "am start -W -a android.intent.action.SEND -t text/plain -n moe.kirikira.tsuzuru/.MainActivity --es android.intent.extra.SUBJECT release --es android.intent.extra.TEXT '# A
+
+**b** and \`c\`
+
+\$\$
+x^2
+\$\$
+
+| a | b |
+| - | - |
+| 1 | 2 |
+
+- [x] done'"
+sleep 6
+adb exec-out screencap -p > shots/90-release.png
+convert shots/90-release.png -resize 540x -quality 72 shots/90-release.webp 2>/dev/null || { sudo apt-get install -y -q imagemagick >/dev/null 2>&1; convert shots/90-release.png -resize 540x -quality 72 shots/90-release.webp; }
+echo "@@ 90-release.webp $(base64 -w0 shots/90-release.webp)"
+adb logcat -d -s AndroidRuntime:E tsuzuru:E | tail -40
+adb shell pidof moe.kirikira.tsuzuru >/dev/null && echo "release runs" || { echo "release does not run"; exit 1; }
 grep -q "^OK" shots/instrument.txt
