@@ -1,0 +1,498 @@
+package moe.kirikira.tsuzuru
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.net.Uri
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import moe.kirikira.tsuzuru.core.Kind
+import moe.kirikira.tsuzuru.core.Mark
+import moe.kirikira.tsuzuru.data.Export
+import moe.kirikira.tsuzuru.data.Images
+import moe.kirikira.tsuzuru.data.Prefs
+import moe.kirikira.tsuzuru.data.Store
+import moe.kirikira.tsuzuru.edit.BaseEdit
+import moe.kirikira.tsuzuru.edit.Pane
+import moe.kirikira.tsuzuru.edit.RichEdit
+import moe.kirikira.tsuzuru.edit.SourceEdit
+import java.io.File
+
+/** Drives the real app on a device: checks editing behaviour and takes the pictures used for review. */
+class Shots : Instrumentation() {
+    private lateinit var act: MainActivity
+    private lateinit var out: File
+    private val report = StringBuilder()
+    private var failed = 0
+
+    override fun onCreate(args: Bundle?) {
+        super.onCreate(args)
+        start()
+    }
+
+    private fun say(s: String) {
+        Log.i("shots", s)
+        report.append(s).append('\n')
+    }
+
+    private fun check(name: String, want: Any?, got: Any?) {
+        if (want == got) say("ok   $name") else {
+            failed++
+            say("FAIL $name\n  want: $want\n  got:  $got")
+        }
+    }
+
+    private fun step(name: String, f: () -> Unit) {
+        try {
+            f()
+        } catch (t: Throwable) {
+            failed++
+            say("FAIL $name threw\n" + Log.getStackTraceString(t).lines().take(14).joinToString("\n"))
+        }
+    }
+
+    private fun <T> ui(f: () -> T): T {
+        var r: Result<T>? = null
+        runOnMainSync { r = runCatching(f) }
+        return r!!.getOrThrow()
+    }
+
+    private fun rest(ms: Long = 700) {
+        SystemClock.sleep(ms)
+        waitForIdleSync()
+    }
+
+    private fun shot(name: String) {
+        val b = uiAutomation.takeScreenshot() ?: return say("no screenshot $name")
+        File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun look(v: View, c: Class<*>): View? {
+        if (c.isInstance(v) && v.isShown) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount) look(v.getChildAt(i), c)?.let { return it }
+        return null
+    }
+
+    private inline fun <reified T : View> find(): T? = ui { look(act.window.decorView, T::class.java) as T? }
+
+    private fun sh(cmd: String): String = uiAutomation.executeShellCommand(cmd).let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { i -> String(i.readBytes()) } }
+
+    private fun photo(w: Int, h: Int, a: Int, b: Int): String {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), a, b, Shader.TileMode.CLAMP)
+        c.drawPaint(p)
+        p.shader = null
+        p.color = 0x66FFFFFF
+        c.drawCircle(w * .72f, h * .32f, h * .12f, p)
+        p.color = 0x55203040
+        for (i in 0..4) c.drawOval(w * (.1f + i * .2f) - w * .25f, h * (.72f + i % 2 * .06f), w * (.1f + i * .2f) + w * .25f, h * 1.4f, p)
+        val f = File(targetContext.cacheDir, "p$w.png")
+        f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return Images.import(Uri.fromFile(f)).local
+    }
+
+    private fun open(md: String): String {
+        var id: String? = null
+        ui { Store.create(md) { id = it } }
+        while (id == null) SystemClock.sleep(20)
+        ui { act.open(id!!) }
+        rest()
+        return id!!
+    }
+
+    private class Ime(val c: InputConnection)
+
+    private fun ime(e: BaseEdit) = ui {
+        e.requestFocus()
+        Ime(e.onCreateInputConnection(EditorInfo())!!)
+    }
+
+    private fun body() = ui { act.editor!!.content().substringAfter("\n---\n").trim('\n') }
+
+    /** Types the way a Chinese keyboard does: letters being composed, then replaced with the word. */
+    private fun Ime.pinyin(letters: String, word: String) {
+        for (i in 1..letters.length) ui { c.setComposingText(letters.take(i), 1) }
+        ui { c.commitText(word, 1) }
+    }
+
+    private fun Ime.type(s: String) = s.forEach { ch -> ui { c.commitText(ch.toString(), 1) } }
+    private fun Ime.del() = ui { c.deleteSurroundingText(1, 0) }
+
+    override fun onStart() {
+        super.onStart()
+        out = File(targetContext.getExternalFilesDir(null), "shots").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        act = startActivitySync(Intent(targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        rest(1500)
+        step("empty") { shot("00-empty") }
+        step("typing", ::typing)
+        step("structure", ::structure)
+        step("sourceTyping", ::sourceTyping)
+        step("undo", ::undoing)
+        step("gallery", ::gallery)
+        File(out, "report.txt").writeText(report.toString())
+        finish(if (failed == 0) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {
+            putString("stream", "\n$report\n${if (failed == 0) "OK" else "FAILURES: $failed"}\n")
+        })
+    }
+
+    private fun typing() {
+        open(Store.newArticle("t"))
+        val e = find<RichEdit>()!!
+        val k = ime(e)
+        k.pinyin("nihao", "你好")
+        ui { e.toggle(Mark.Bold) }
+        k.pinyin("shijie", "世界")
+        ui { e.toggle(Mark.Bold) }
+        k.pinyin("ma", "吗")
+        check("bold while composing", "你好**世界**吗", body())
+        k.type("\n")
+        k.type("# ")
+        k.pinyin("biaoti", "标题")
+        k.type("\n")
+        k.pinyin("zhengwen", "正文")
+        check("heading shortcut, then plain", "你好**世界**吗\n\n# 标题\n\n正文", body())
+        k.type("\n- ")
+        k.type("a\nb\n\n")
+        k.type("end")
+        check("list, left with a blank item", "你好**世界**吗\n\n# 标题\n\n正文\n\n- a\n- b\n\nend", body())
+        k.type("\n1. ")
+        k.type("x\ny")
+        check("ordered", "1. x\n2. y", body().substringAfter("end\n\n"))
+        ui { e.indent(1) }
+        check("indent", "1. x\n   1. y", body().substringAfter("end\n\n"))
+        ui { act.leave(false) }
+        rest()
+    }
+
+    private fun structure() {
+        open("---\ntitle: \"s\"\n---\n\n## 标题\n\n> 引用\n\n```kotlin\nval a = 1\n```\n\n- [ ] 待办\n")
+        val e = find<RichEdit>()!!
+        val k = ime(e)
+        fun at(s: String, d: Int = 0) = ui { e.setSelection(e.text.indexOf(s) + d) }
+        at("标题")
+        k.del()
+        check("backspace turns a heading into text", "标题", body().lines().first())
+        at("引用", 2)
+        k.type("\n")
+        k.type("又")
+        check("quote continues", "> 引用\n>\n> 又", body().substringAfter("标题\n\n").substringBefore("\n\n```"))
+        at("= 1", 3)
+        k.type("\nval b")
+        check("code grows", "```kotlin\nval a = 1\nval b\n```", "```" + body().substringAfter("```").substringBeforeLast("```") + "```")
+        at("待办", 2)
+        k.type("\n\n")
+        ui { e.insert(listOf(moe.kirikira.tsuzuru.core.Block(Kind.RULE, "\uFFFC"))) }
+        k.type("后")
+        check("text after a rule", "- [ ] 待办\n\n---\n\n后", body().substringAfter("```\n\n").substringAfterLast("```\n\n"))
+        at("后")
+        k.del()
+        check("backspace removes the rule", "- [ ] 待办\n\n后", body().substringAfterLast("```\n\n"))
+        ui { e.setSelection(0, e.text.length) }
+        ui { e.onTextContextMenuItem(android.R.id.cut) }
+        check("cut everything", "", body())
+        ui { e.onTextContextMenuItem(android.R.id.paste) }
+        rest(300)
+        check("paste it back", "标题\n\n> 引用\n>\n> 又\n\n```kotlin\nval a = 1\nval b\n```\n\n- [ ] 待办\n\n后", body())
+        ui { act.leave(false) }
+        rest()
+    }
+
+    private fun sourceTyping() {
+        open("---\ntitle: \"m\"\n---\n\n- 一")
+        ui { act.editor!!.switch(1) }
+        rest()
+        val e = find<SourceEdit>()!!
+        val k = ime(e)
+        ui { e.setSelection(e.text.length) }
+        k.type("\n")
+        k.type("二\n")
+        k.type("\n")
+        k.type("**粗")
+        check("list continues, brackets pair", "- 一\n- 二\n**粗**", body())
+        ui { act.editor!!.switch(0) }
+        rest()
+        val r = find<RichEdit>()!!
+        check("rich follows", true, ui { r.text.toString().contains("粗") && !r.text.contains("*") })
+        ui { act.leave(false) }
+        rest()
+    }
+
+    private fun undoing() {
+        open("---\ntitle: \"u\"\n---\n\n一\n\n二\n")
+        val e = find<RichEdit>()!!
+        val k = ime(e)
+        ui { e.setSelection(1) }
+        k.type("甲")
+        body()
+        k.type("乙")
+        check("before undo", "一甲乙\n\n二", body())
+        ui { e.onTextContextMenuItem(android.R.id.undo) }
+        check("undo one", "一甲\n\n二", body())
+        ui { act.editor!!.switch(1) }
+        rest()
+        val s = find<SourceEdit>()!!
+        ui { s.onTextContextMenuItem(android.R.id.undo) }
+        check("undo across modes", "一\n\n二", body())
+        ui { s.onTextContextMenuItem(android.R.id.redo) }
+        check("redo", "一甲\n\n二", body())
+        ui { act.leave(false) }
+        rest()
+    }
+
+    private fun fling(up: Boolean, from: Float = .72f, to: Float = .2f) {
+        val m = act.resources.displayMetrics
+        val x = m.widthPixels * .5f
+        val a = act.window.decorView.height * (if (up) from else to)
+        val b = act.window.decorView.height * (if (up) to else from)
+        val t0 = SystemClock.uptimeMillis()
+        fun ev(k: Int, y: Float) = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), k, x, y, 0).also {
+            it.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            uiAutomation.injectInputEvent(it, true)
+        }
+        ev(MotionEvent.ACTION_DOWN, a)
+        for (i in 1..8) {
+            SystemClock.sleep(8)
+            ev(MotionEvent.ACTION_MOVE, a + (b - a) * i / 8)
+        }
+        ev(MotionEvent.ACTION_UP, b)
+    }
+
+    private fun gallery() {
+        val sea = photo(1600, 1000, 0xFF7FA7C4.toInt(), 0xFFF2C9A5.toInt())
+        val tall = photo(900, 1300, 0xFF31475E.toInt(), 0xFFB5838D.toInt())
+        open("---\ntitle: \"别惦记你那 All In BOOM 了，来用容器跑软路由吧\"\ndate: 2026-03-01T10:00:00Z\ncategory: \"折腾\"\ntags: []\ndraft: false\n---\n\n把软路由塞进容器以后，升级、回滚和备份都变成了一条命令。\n")
+        ui { act.leave(false) }
+        rest()
+        open("---\ntitle: \"2025 年终结算（上）\"\ndate: 2026-02-27T15:40:00Z\ncategory: \"无情安利\"\ntags: []\ndraft: false\n---\n\n今年读了一些书，走了一些路，也终于把拖了三年的博客重构写完了。\n")
+        ui { act.leave(false) }
+        rest()
+        val id = open(SAMPLE.replace("SEA", sea).replace("TALL", tall))
+        rest(1200)
+        shot("10-rich-top")
+        val pane = find<Pane>()!!
+        for ((i, k) in listOf(.9f, 1.9f, 2.9f, 3.9f).withIndex()) {
+            ui { pane.scrollTo(0, (pane.height * k).toInt()) }
+            rest(500)
+            shot("1${i + 1}-rich")
+        }
+        ui { pane.scrollTo(0, (pane.height * .9f).toInt()) }
+        rest(300)
+        ui { act.editor!!.switch(1) }
+        rest(500)
+        shot("20-source-same-place")
+        ui { find<Pane>(); act.editor!!.switch(2) }
+        rest(900)
+        shot("21-split")
+        fling(true, .42f, .2f)
+        rest(1800)
+        shot("22-split-synced")
+        ui { act.editor!!.switch(0) }
+        rest(700)
+        ui { find<Pane>()!!.scrollTo(0, 0) }
+        rest(300)
+        val e = find<RichEdit>()!!
+        ui {
+            e.requestFocus()
+            e.setSelection(e.text.indexOf("清晨") + 2)
+            act.window.insetsController!!.show(android.view.WindowInsets.Type.ime())
+        }
+        rest(2500)
+        shot("30-keyboard")
+        ui { e.setSelection(e.text.indexOf("海边"), e.text.indexOf("海边") + 9) }
+        rest(700)
+        shot("31-selection")
+        ui {
+            e.setSelection(e.text.indexOf("海边"))
+            act.host.hideKeyboard()
+        }
+        rest(900)
+        ui { act.editorMenu(act.editor!!) }
+        rest(900)
+        shot("40-menu")
+        ui { act.host.layers.last().back() }
+        rest()
+        ui { act.export(act.editor!!.content()) }
+        rest(900)
+        shot("41-export")
+        ui { act.host.layers.last().back() }
+        rest()
+        ui { act.hostSettings() }
+        rest(900)
+        shot("42-host")
+        ui { act.host.layers.last().back() }
+        rest()
+
+        step("export") {
+            val md = Store.read(id)
+            var t = SystemClock.uptimeMillis()
+            for (f in Export.picture(targetContext, md, false)) f.copyTo(File(out, "export-${f.name}"), true)
+            say("long picture ${SystemClock.uptimeMillis() - t} ms")
+            t = SystemClock.uptimeMillis()
+            Export.pdf(targetContext, md).let { it.copyTo(File(out, "export.pdf"), true) }
+            say("pdf ${SystemClock.uptimeMillis() - t} ms")
+            Export.bundle(targetContext, md).copyTo(File(out, "export.zip"), true)
+        }
+
+        ui { act.leave() }
+        rest(900)
+        shot("50-library")
+
+        step("speed", ::speed)
+
+        ui {
+            Prefs.theme = 2
+            act.rebuild()
+        }
+        rest(900)
+        shot("51-library-dark")
+        ui { act.open(id, false) }
+        rest(1200)
+        shot("52-rich-dark")
+        ui { find<Pane>()!!.let { it.scrollTo(0, (it.height * 1.9f).toInt()) } }
+        rest(600)
+        shot("53-rich-dark")
+        ui { act.editor!!.switch(1) }
+        rest(600)
+        shot("54-source-dark")
+        ui {
+            act.leave(false)
+            Prefs.theme = 1
+        }
+        sh("wm size 2076x2152")
+        sh("wm density 390")
+        rest(3500)
+        ui { act.open(id, false) }
+        rest(1500)
+        ui { act.editor!!.switch(2) }
+        rest(1200)
+        shot("60-unfolded-split")
+        ui { act.editor!!.switch(0) }
+        rest(900)
+        shot("61-unfolded")
+        sh("wm size reset")
+        sh("wm density reset")
+        rest(1500)
+    }
+
+    /** A long article: how long opening, a keystroke and a fling take. */
+    private fun speed() {
+        val one = SAMPLE.substringAfter("---\n\n").replace("![夜里的港口](TALL)\n", "").replace("![清晨的海](SEA \"六点十分，第一班船还没有来\")\n", "")
+        val md = Store.newArticle("长文", one.repeat(25))
+        say("long article: ${md.length} characters")
+        var id: String? = null
+        ui { Store.create(md) { id = it } }
+        while (id == null) SystemClock.sleep(20)
+        rest()
+        val t = SystemClock.uptimeMillis()
+        ui { act.open(id!!, false) }
+        say("open: ${SystemClock.uptimeMillis() - t} ms")
+        rest(1500)
+        val e = find<RichEdit>()!!
+        val k = ime(e)
+        ui { e.setSelection(e.text.indexOf("清晨", e.text.length / 2) + 2) }
+        rest()
+        val times = (1..40).map {
+            val a = System.nanoTime()
+            ui { k.c.commitText("字", 1) }
+            (System.nanoTime() - a) / 1e6
+        }.sorted()
+        say("keystroke: median %.1f ms, worst %.1f ms".format(times[20], times.last()))
+        val c = System.nanoTime()
+        ui { act.editor!!.content() }
+        say("read back and save: %.1f ms".format((System.nanoTime() - c) / 1e6))
+        sh("dumpsys gfxinfo moe.kirikira.tsuzuru reset")
+        repeat(4) {
+            fling(true)
+            SystemClock.sleep(900)
+        }
+        val g = sh("dumpsys gfxinfo moe.kirikira.tsuzuru")
+        say(g.lines().filter { it.contains("frames", true) || it.contains("percentile") }.take(10).joinToString("\n"))
+        val s = System.nanoTime()
+        ui { act.editor!!.switch(1) }
+        say("switch mode: %.1f ms".format((System.nanoTime() - s) / 1e6))
+        rest()
+        ui { act.leave(false) }
+        rest()
+    }
+
+    companion object {
+        private val SAMPLE = """
+---
+title: "在海边写完这一年"
+date: 2026-12-31T22:10:00Z
+category: "生活"
+tags: ["随笔"]
+draft: true
+---
+
+清晨的海边只有**风的声音**。我把电脑留在旅馆，只带了一台手机，想试试能不能*就这样*写完一整篇文章。
+
+![清晨的海](SEA "六点十分，第一班船还没有来")
+
+## 先把想法记下来
+
+灵感来的时候，最怕的是工具挡在前面。打开、写、合上，它应该像一张[纸](https://kirikira.moe)，而不是一间`控制室`。
+
+> 好的工具会消失在手里，留下的只有正在做的事。
+
+- 想到什么就写什么
+- 图片直接插进来
+  - 没有网络也不要紧
+  - 有网了自己会传
+- 回家以后再慢慢改
+
+### 今天的安排
+
+- [x] 看日出
+- [ ] 写完年终总结
+- [ ] 买回程的票
+
+## 顺便改了一段代码
+
+```kotlin
+// 只重排改动过的那一行
+fun onEdit(line: Int) {
+    val span = spans[line] ?: return
+    layout.reflow(span.start, span.end)
+}
+```
+
+行高从 1.6 改成 1.85 以后，长文章终于不挤了：
+
+| 项目 | 之前 | 现在 |
+| --- | --- | ---: |
+| 行高 | 1.6 | 1.85 |
+| 打开时间 | 420 ms | 90 ms |
+
+$$
+x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+$$
+
+![夜里的港口](TALL)
+
+1. 第一件事是睡觉
+2. 第二件事是把这篇发出去
+
+---
+
+明年也请多指教。
+""".trimStart()
+    }
+}
