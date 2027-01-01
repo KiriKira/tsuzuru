@@ -625,8 +625,22 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             if (v.edit.paddingTop != topPad || v.edit.paddingBottom < end || v.edit.paddingBottom > end + dp(400)) v.edit.setPadding(v.edit.paddingLeft, topPad, v.edit.paddingRight, end)
         }
         if (stacked) split.requestLayout()
-        if (i.ime > 0) pane.follow(false)
+        if (i.ime > 0) {
+            pane.follow(false)
+            // New padding throws the text's layout away, and the caret's place with it, until the next one.
+            if (!seeking && (split.isLayoutRequested || bar.isLayoutRequested)) {
+                seeking = true
+                onLaidOut {
+                    seeking = false
+                    val cb = max(host.insets.ime, host.insets.bottom) + barHeight
+                    if (!(mode == 2 && !side()) && pane.coverBottom != cb) covers()
+                    pane.follow(false)
+                }
+            }
+        }
     }
+
+    private var seeking = false
 
     private fun scrolled(pn: Pane, dy: Int, user: Boolean) {
         if (mode != 2 || side()) {

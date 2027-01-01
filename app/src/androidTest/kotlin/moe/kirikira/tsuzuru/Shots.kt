@@ -85,6 +85,15 @@ class Shots : Instrumentation() {
         }
         check("keyboard is up", true, up)
         rest(1500)
+        find<RichEdit>()!!.let { x ->
+            check("caret stays above the keyboard", true, ui {
+                val at = IntArray(2)
+                x.getLocationInWindow(at)
+                val r = x.caretRect()
+                val low = act.window.decorView.run { height - rootWindowInsets.getInsets(ime).bottom }
+                r != null && at[1] + r.top > 0 && at[1] + r.bottom < low - 40 * act.resources.displayMetrics.density
+            })
+        }
     }
 
     private fun rest(ms: Long = 700) {
