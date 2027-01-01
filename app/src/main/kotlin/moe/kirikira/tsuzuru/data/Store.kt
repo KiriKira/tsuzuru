@@ -237,7 +237,7 @@ object Store {
 
     fun unstick() = db.execSQL("UPDATE images SET stuck=0 WHERE url IS NULL")
 
-    private val localRe = Regex("local:([0-9a-f]{64})\\.[a-z0-9]+")
+    private val localRe = Regex("local:([0-9a-f]{16})\\.[a-z0-9]+")
 
     /** Local picture references in [md] that have an address by now are replaced with it. */
     fun resolve(md: String): String {

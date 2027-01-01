@@ -307,7 +307,8 @@ class Shots : Instrumentation() {
         ui { act.editor!!.switch(1) }
         rest(500)
         shot("20-source-same-place")
-        ui { find<Pane>(); act.editor!!.switch(2) }
+        say("source scrolled to ${find<Pane>()!!.let { "${it.scrollY} of ${it.getChildAt(0).height - it.height}" }}")
+        ui { act.editor!!.switch(2) }
         rest(900)
         shot("21-split")
         fling(true, .42f, .2f)
@@ -315,7 +316,7 @@ class Shots : Instrumentation() {
         shot("22-split-synced")
         ui { act.editor!!.switch(0) }
         rest(700)
-        ui { find<Pane>()!!.scrollTo(0, 0) }
+        find<Pane>()!!.let { ui { it.scrollTo(0, 0) } }
         rest(300)
         val e = find<RichEdit>()!!
         ui {
@@ -389,7 +390,7 @@ class Shots : Instrumentation() {
         ui { act.open(id, false) }
         rest(1200)
         shot("52-rich-dark")
-        ui { find<Pane>()!!.let { it.scrollTo(0, (it.height * 1.9f).toInt()) } }
+        find<Pane>()!!.let { ui { it.scrollTo(0, (it.height * 1.9f).toInt()) } }
         rest(600)
         shot("53-rich-dark")
         ui { act.editor!!.switch(1) }

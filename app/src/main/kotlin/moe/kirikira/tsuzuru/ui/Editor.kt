@@ -88,7 +88,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
     private val segments: Segments
     private val bar: View
     private val tools = row(act)
-    private val count = label(act, "", 12f, p.faint)
+    private val count = label(act, "", 12f, p.faint) { fontFeatureSettings = "'lnum'" }
     private val thread = Thread()
     private var find: FindBar? = null
     private lateinit var undoIcon: View
@@ -137,6 +137,11 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
 
         setBackgroundColor(p.page)
         isClickable = true
+        // Holds the focus while nothing is being written, so the system never hands it to the text.
+        isFocusable = true
+        isFocusableInTouchMode = true
+        descendantFocusability = FOCUS_BEFORE_DESCENDANTS
+        defaultFocusHighlightEnabled = false
         addView(split, LayoutParams(MATCH_PARENT, MATCH_PARENT))
         addView(thread, LayoutParams(dp(14), MATCH_PARENT))
 
@@ -209,7 +214,8 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         lights()
         onLaidOut {
             val at = min(info.anchor, body.length)
-            pane.scrollToAnchor(toView(active, at), 0f)
+            if (at == 0) pane.scrollTo(0, 0) else pane.scrollToAnchor(toView(active, at), 0f)
+            if (!hasFocus()) requestFocus()
             if (body.isBlank() && !reading) {
                 if (title.text.isEmpty()) focus(title) else focusBody(body.length)
             } else active.setSelection(toView(active, min(info.caret, body.length)))
@@ -714,7 +720,9 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         if (to == mode) return
         commit()
         val typing = active.hasFocus()
+        val naming = title.hasFocus()
         val from = pane
+        val top = from.scrollY == 0
         // What the eye is on: the caret while typing, otherwise the top of the page.
         val own = if (typing) active.selectionEnd else pane.anchor().first
         val at = if (active === source) own else toSource(own)
@@ -723,15 +731,16 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         if (segments.selected != to) segments.select(to)
         val next = if (to == 0) rich else if (to == 1) source else active
         refresh()
+        if (!typing && !naming) requestFocus()
         active = next
         arrange()
         split.requestLayout()
-        if (typing) next.requestFocus()
+        if (typing) next.requestFocus() else if (naming) title.requestFocus()
         next.setSelection(toView(next, if (typing) at else min(caret, body.length)))
         head.animate().translationY(0f).setDuration(160).start()
         onLaidOut {
             covers()
-            pane.putAt(toView(next, at), y - pane.top)
+            if (top && !typing) pane.scrollTo(0, 0) else pane.putAt(toView(next, at), y - pane.top)
             if (to == 2) syncScroll(pane, other)
             thread.update()
         }
@@ -1026,7 +1035,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         commit()
         removeCallbacks(saver)
         save()
-        Store.place(id, caretInSource(), pane.anchor().first.let { if (active === source) it else toSource(it) }, mode)
+        Store.place(id, caretInSource(), if (pane.scrollY == 0) 0 else pane.anchor().first.let { if (active === source) it else toSource(it) }, mode)
     }
 
     fun close() {

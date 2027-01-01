@@ -84,7 +84,7 @@ class Library(private val act: MainActivity, private val p: Palette) : FrameLayo
 
         empty = column(act) {
             gravity = Gravity.CENTER
-            addView(label(act, "还没有文章", 18f, p.text))
+            addView(label(act, "还没有文章", 18f, p.text), lp(WRAP_CONTENT, WRAP_CONTENT))
             addView(label(act, "点右下角，写下第一行。", 14f, p.faint), lp(WRAP_CONTENT, WRAP_CONTENT).m(0, dp(10)))
         }
         addView(empty, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER))

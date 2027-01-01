@@ -175,13 +175,15 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
             setMarks(s, start, end, if (inCode) emptySet() else typing)
             if (pending != null && !composing) pending = null
         }
+        val typed = if (count == 1) s[start] else null
         val head = s.lineStart(start)
         val wasStart = count == 1 && start == head
         rich.fix(s, start, end) { prev -> follow(prev, wasStart) }
         if (count == 1 && before == 0 && s[start] == '\n') enter(s, start)
         separate(s, start)
         if (count == 1 && s.getOrNull(start) == ' ' && before == 0 && !composing) shortcut(s, start)
-        pair(s, start, before, count)
+        // A shortcut may have taken the typed characters away again.
+        if (typed == s.getOrNull(start) || typed == null) pair(s, start, before, count)
         rich.spanAt(s, min(start, s.length - 1))?.takeIf { it.isCode }?.let {
             rich.colour(s, rich.blockStart(s, start), rich.blockEnd(s, min(end, s.length - 1)), codeData(s, start))
         }

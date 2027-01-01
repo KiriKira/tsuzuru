@@ -124,9 +124,10 @@ class BlockSpan(
         if (kind.isObject) {
             asc = fm.ascent.toFloat()
             desc = fm.descent.toFloat()
-        } else if (fm.ascent < asc * 1.25f) {
-            asc = fm.ascent - style.dp(4f)
-            desc = max(desc, fm.descent.toFloat())
+        } else for (o in s.getSpans(start, end, ObjectSpan::class.java)) {
+            // [fm] can't be asked: the layout hands on what was set here for the line before.
+            if (o.rise > -asc) asc = -(o.rise + style.dp(4f))
+            desc = max(desc, o.drop.toFloat())
         }
         if (start <= s.getSpanStart(this)) asc -= marginTop + padTop
         if (end >= s.getSpanEnd(this)) desc += padBottom

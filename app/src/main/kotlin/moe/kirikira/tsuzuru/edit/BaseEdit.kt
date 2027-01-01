@@ -50,6 +50,9 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
     /** Where an automatically added closing bracket is waiting. */
     private var owed = -1
 
+    /** Nothing has been typed between the brackets yet. */
+    private var hollow = false
+
     init {
         setEditableFactory(object : Editable.Factory() {
             override fun newEditable(source: CharSequence) = source as? SpannableStringBuilder ?: SpannableStringBuilder(source)
@@ -204,12 +207,23 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
 
     /** Closes a bracket just typed, or steps over one that is already there. */
     protected fun pair(s: Editable, start: Int, before: Int, count: Int, more: Map<Char, Char> = emptyMap()) {
+        if (owed in 0 until start) owed = -1
+        if (owed >= 0) owed += count - before
+        val untouched = hollow
+        hollow = false
         if (!Prefs.pairs || before != 0 || count != 1 || composing) return
-        val c = s[start]
+        val c = s.getOrNull(start) ?: return
         val next = s.getOrNull(start + 1)
         if (next == c && owed == start + 1 && (c in PAIRS.values || more[c] == c)) {
-            owed = -1
+            if (untouched && more[c] == c) {
+                // ** opens as a pair of its own.
+                s.insert(start + 1, c.toString())
+                setSelection(start + 1)
+                hollow = true
+                return
+            }
             s.delete(start + 1, start + 2)
+            owed = if (s.getOrNull(start + 1) == c) start + 1 else -1
             return
         }
         val close = PAIRS[c] ?: more[c] ?: return
@@ -218,6 +232,7 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
         s.insert(start + 1, close.toString())
         setSelection(start + 1)
         owed = start + 1
+        hollow = true
     }
 
     protected fun unpair(): Boolean {

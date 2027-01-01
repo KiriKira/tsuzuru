@@ -189,7 +189,8 @@ object Images {
             h = bmp.height
         }
         require(w > 0 && h > 0) { "不是图片" }
-        val hash = Uploads.sha256(bytes)
+        // Sixteen digits are plenty to tell pictures apart and keep the Markdown readable.
+        val hash = Uploads.sha256(bytes).take(16)
         val f = Store.imageFile(hash, ext)
         if (!f.exists()) {
             val tmp = File(f.path + ".tmp")

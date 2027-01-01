@@ -35,6 +35,10 @@ abstract class ObjectSpan(val style: RichStyle, val frame: Frame) : ReplacementS
     protected abstract fun paint(c: Canvas)
     protected open val depth get() = 0
 
+    /** How far it reaches above and below the baseline, once measured. */
+    val rise get() = h - depth
+    val drop get() = depth
+
     override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
         measure()
         if (fm != null) {
