@@ -424,13 +424,38 @@ class Together : Instrumentation() {
         rest(700)
     }
 
+    /**
+     * A key, and the time until it has done what it should. The keyboard works on one thread and may be seconds behind
+     * here, and what is typed in the meantime calls off an undo that still waits there.
+     */
+    private fun press(k: String, done: () -> Boolean) {
+        val t = SystemClock.uptimeMillis()
+        key(k, 0)
+        var i = 0
+        while (!done() && i++ < 100) rest(80)
+        say("   $k: ${if (i > 100) "nothing" else "done"} after ${SystemClock.uptimeMillis() - t} ms")
+        // Should it do more than that, it does so now.
+        rest(700)
+    }
+
+    private fun press(k: String, want: String) = press(k) { body() == want }
+
+    /** Deletes, whatever that changes. */
+    private fun delete() {
+        val was = body()
+        press("del") { body() != was }
+    }
+
     private fun typing() {
         open("---\ntitle: \"打字\"\n---\n\n## 标题\n\n- 一\n\n第一段文字在这里。\n\n最后。\n")
         val e = find<RichEdit>()!!
         show(e)
         shot("t-keyboard")
         fun find(s: String) = ui { e.text.indexOf(s) }
-        fun said(name: String, want: String) = check(name, want, body())
+        fun said(name: String, want: String) {
+            until { body() == want }
+            check(name, want, body())
+        }
 
         put(e, find("最后。") + 3)
         type("nihao ")
@@ -441,9 +466,7 @@ class Together : Instrumentation() {
         type("shijie ")
         said("enter in a list", "## 标题\n\n- 一\n- 世界\n\n第一段文字在这里。\n\n最后。你好")
         shot("t-list")
-        key("del", 500)
-        key("del", 500)
-        key("del", 500)
+        for (i in 1..3) delete()
         say("   three deletions: ${body()}")
         key("undo", 700)
         say("   undone once: ${body()}")
@@ -458,6 +481,7 @@ class Together : Instrumentation() {
         show(b)
         put(b, ui { b.text.indexOf("最后。") } + 3)
         type("nihao ")
+        until { "你好" in body() }
         val typed = body()
         rest(1500)
         ui {
@@ -472,22 +496,22 @@ class Together : Instrumentation() {
         put(b, ui { b.selectionEnd })
         rest(600)
         shot("t-bold")
-        key("undo", 900)
+        press("undo", typed)
         check("undo takes only the bold back", typed, body())
         check("and stays there", ui { b.text.indexOf("文字") } + 2, sel(b).second)
-        key("redo", 900)
+        press("redo", bold)
         check("redo makes it bold again", bold, body())
-        key("undo", 900)
+        press("undo", typed)
         check("undo once more", typed, body())
         put(b, ui { b.text.indexOf("标题") })
-        key("del", 900)
+        delete()
         say("   deleted at the start of the heading: ${body().replace("\n\n", " / ")}")
         shot("t-heading")
-        key("undo", 900)
+        press("undo", typed)
         check("undo makes it a heading again", typed, body())
         put(b, ui { b.text.indexOf("标题") })
-        key("del", 900)
-        key("back", 900)
+        delete()
+        press("back", typed)
         check("so does the button to take it back", typed, body())
 
         // The space bar moves the caret, the delete key deletes as far as it is pulled.
@@ -517,6 +541,7 @@ class Together : Instrumentation() {
         say("   from 2 to ${sel(b)}")
         put(b, from)
         drag(sx, sy, sx - 60 * d, sy, 300, 100)
+        until { sel(b).second < from }
         rest(400)
         check("the space bar moves the caret to the left", true, sel(b).let { it.first == it.second && it.second < from })
         check("and types nothing", typed, body())
@@ -524,14 +549,15 @@ class Together : Instrumentation() {
         val (dx, dy) = at("del")
         v = watch(b) { drag(dx, dy, dx - 70 * d, dy, 400, 200) }
         trace("delete key", v)
+        until { body() != typed }
         rest(600)
         say("   pulled the delete key: ${body().replace("\n\n", " / ")}")
         shot("t-deleted")
         check("the delete key deletes", true, body().length < typed.length)
-        key("undo", 900)
+        press("undo", typed)
         check("undo brings it back", typed, body())
-        key("redo", 900)
-        key("undo", 900)
+        press("redo") { body() != typed }
+        press("undo", typed)
         ui {
             b.setSelection(b.text.indexOf("文字"), b.text.indexOf("文字") + 2)
             b.toggle(Mark.Bold)
@@ -540,15 +566,16 @@ class Together : Instrumentation() {
         put(b, ui { b.text.indexOf("在这里") })
         rest(600)
         drag(dx, dy, dx - 70 * d, dy, 400, 200)
+        until { body() != bold }
         rest(900)
         say("   pulled over bold letters: ${body().replace("\n\n", " / ")}")
-        key("back", 900)
+        press("back", bold)
         check("the button brings them back in bold", bold, body())
         // Key by key, with pauses.
         put(b, ui { b.text.indexOf("在这里") })
-        for (i in 1..3) key("del", 700)
+        for (i in 1..3) delete()
         say("   three deleted: ${body().replace("\n\n", " / ")}")
-        key("back", 900)
+        press("back", bold)
         check("the button brings back what was deleted in a row", bold, body())
         ui { act.leave(false) }
         rest(500)
