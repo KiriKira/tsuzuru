@@ -658,6 +658,27 @@ class Shots : Instrumentation() {
         find<Pane>()!!.let { ui { it.scrollTo(0, 0) } }
         rest()
         shot("80-fold8-article")
+        // The ring on a picture stands still while it waits and turns while it is sent.
+        val before = HashMap(Images.badges)
+        fun state(s: Images.Upload) {
+            for (k in before.keys) Images.badges[k] = s
+            ui { find<RichEdit>()!!.invalidate() }
+            rest(400)
+        }
+        fun still(): Boolean {
+            fun look() = uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false).let { Bitmap.createBitmap(it, 0, it.height / 5, it.width, it.height / 2) }
+            val a = look()
+            SystemClock.sleep(150)
+            return a.sameAs(look())
+        }
+        check("ring waits", true, before.isNotEmpty() && still())
+        state(Images.Upload.SENDING)
+        check("ring turns", false, still())
+        state(Images.Upload.FAILED)
+        shot("80-fold8-failed")
+        Images.badges.putAll(before)
+        ui { find<RichEdit>()!!.invalidate() }
+        rest(300)
         ui {
             val x = act.editor!!
             x.switch(2)

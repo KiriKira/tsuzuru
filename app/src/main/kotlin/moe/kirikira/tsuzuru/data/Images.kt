@@ -86,7 +86,6 @@ object Images {
         fun size(url: String): Size?
         fun get(url: String, width: Int): Bitmap?
         fun failed(url: String): Boolean
-        fun badge(url: String): String?
     }
 
     /** For the screen: answers at once, loads in the background, then tells the watchers. */
@@ -108,14 +107,12 @@ object Images {
         }
 
         override fun failed(url: String) = failures.containsKey(url)
-
-        override fun badge(url: String): String? {
-            if (!url.startsWith("local:")) return null
-            return badges[url]
-        }
     }
 
-    val badges = ConcurrentHashMap<String, String>()
+    enum class Upload { WAITING, SENDING, FAILED }
+
+    /** Pictures that are not in the cloud yet, by local address. */
+    val badges = ConcurrentHashMap<String, Upload>()
 
     private fun request(url: String, width: Int) {
         val last = failures[url]
@@ -153,7 +150,6 @@ object Images {
         }
 
         override fun failed(url: String) = true
-        override fun badge(url: String): String? = null
     }
 
     /**

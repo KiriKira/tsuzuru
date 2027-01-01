@@ -37,8 +37,8 @@ object Uploader {
     private fun badge(r: ImageRow) {
         when {
             r.url != null -> Images.badges.remove(r.local)
-            r.stuck -> Images.badges[r.local] = "上传失败"
-            else -> Images.badges[r.local] = "待上传"
+            r.stuck -> Images.badges[r.local] = Images.Upload.FAILED
+            else -> Images.badges[r.local] = Images.Upload.WAITING
         }
         Images.notify(r.local)
     }
@@ -70,6 +70,8 @@ object Uploader {
                 continue
             }
             try {
+                Images.badges[r.local] = Images.Upload.SENDING
+                Images.notify(r.local)
                 val (req, expected) = Uploads.request(host, f.readBytes(), r.hash, r.ext, Instant.now())
                 val (status, body) = send(req.method, req.url, req.headers, req.body)
                 val url = Uploads.result(host, expected, status, body)

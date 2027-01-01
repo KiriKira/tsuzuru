@@ -139,7 +139,6 @@ class ImageObject(style: RichStyle, frame: Frame, val image: Mark.Image, private
             c.drawRoundRect(ix, 0f, ix + iw, ih.toFloat(), r, r, fill)
             fill.shader = null
         }
-        loader.badge(image.url)?.let { badge(c, it) }
         caption?.let {
             c.save()
             c.translate(0f, ih + style.dp(8f))
@@ -148,14 +147,31 @@ class ImageObject(style: RichStyle, frame: Frame, val image: Mark.Image, private
         }
     }
 
-    private fun badge(c: Canvas, s: String) {
-        val p = textPaint(style.dp(11f), -1, Fonts.ui)
-        val tw = p.measureText(s)
-        val y = style.dp(8f)
-        val x = ix + iw - style.dp(8f) - tw - style.dp(18f)
-        fill.color = 0xB3101315.toInt()
-        c.drawRoundRect(x, y, x + tw + style.dp(18f), y + style.dp(22f), style.dp(11f), style.dp(11f), fill)
-        c.drawText(s, x + style.dp(9f), y + style.dp(15f), p)
+    /** A ring in the corner while the picture is not in the cloud. [turn] is in degrees; origin at the object's top left. */
+    fun badge(c: Canvas, state: Images.Upload, turn: Float) {
+        val d = min(style.dp(24f), min(iw, ih) * .6f)
+        val gap = min(style.dp(8f), d * .33f)
+        val x = ix + iw - gap - d / 2
+        val y = gap + d / 2
+        fill.color = if (state == Images.Upload.FAILED) style.palette.accent else 0xB3101315.toInt()
+        c.drawCircle(x, y, d / 2, fill)
+        line.strokeWidth = d * .09f
+        line.color = -1
+        if (state == Images.Upload.FAILED) {
+            c.drawLine(x, y - d * .22f, x, y + d * .05f, line)
+            c.drawPoint(x, y + d * .22f, line)
+            return
+        }
+        val r = d * .27f
+        line.alpha = 80
+        c.drawCircle(x, y, r, line)
+        line.alpha = 255
+        c.drawArc(x - r, y - r, x + r, y + r, turn - 90, 100f, false, line)
+    }
+
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
     }
 }
 
