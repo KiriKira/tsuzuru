@@ -188,6 +188,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         addView(head, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         bar = toolbar()
         addView(bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        count.setPadding(dp(8), dp(2), dp(8), dp(2))
         addView(count, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END))
 
         for (e in listOf(rich, source)) {
@@ -550,6 +551,8 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         for (v in listOf(richPane, sourcePane)) if (v.parent == null) split.addView(v)
         richPane.visibility = if (mode == 1) GONE else VISIBLE
         sourcePane.visibility = if (mode == 0) GONE else VISIBLE
+        // The text runs on beneath the word count, so it sits on a scrap of the same paper.
+        count.background = rounded((if (mode == 2) p.desk else p.page) and 0xFFFFFF or (0xEB shl 24), dp(10).toFloat())
         val first = if (mode == 1) sourcePane else richPane
         val column = first.getChildAt(0) as LinearLayout
         if (title.parent !== column) {
@@ -581,8 +584,8 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             if (mode == 2) split.requestLayout()
         }
         bar.translationY = -low.toFloat()
-        count.translationY = -low - dp(12).toFloat()
-        count.translationX = -dp(20).toFloat()
+        count.translationY = -low - dp(10).toFloat()
+        count.translationX = -dp(12).toFloat()
         count.visibility = if (keys || find != null) GONE else VISIBLE
         find?.translationY = 0f
         // Unfolded and typing, little height is left: the top bar makes room and comes back on scrolling up.

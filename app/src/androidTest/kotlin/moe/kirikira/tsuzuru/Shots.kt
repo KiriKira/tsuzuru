@@ -73,6 +73,20 @@ class Shots : Instrumentation() {
         return r!!.getOrThrow()
     }
 
+    /** The emulator's keyboard is slow to come back after the screen changes, and sometimes misses the first call. */
+    private fun keys() {
+        val ime = android.view.WindowInsets.Type.ime()
+        var up = false
+        for (i in 0 until 12) {
+            SystemClock.sleep(1000)
+            ui { up = act.window.decorView.rootWindowInsets.isVisible(ime) }
+            if (up) break
+            ui { act.window.insetsController!!.show(ime) }
+        }
+        check("keyboard is up", true, up)
+        rest(1500)
+    }
+
     private fun rest(ms: Long = 700) {
         SystemClock.sleep(ms)
         waitForIdleSync()
@@ -650,7 +664,7 @@ class Shots : Instrumentation() {
                 act.window.insetsController!!.show(android.view.WindowInsets.Type.ime())
             }
         }
-        rest(2500)
+        keys()
         shot("82-fold8-keyboard")
         ui { act.host.hideKeyboard() }
         rest(1000)
@@ -682,7 +696,7 @@ class Shots : Instrumentation() {
                 act.window.insetsController!!.show(android.view.WindowInsets.Type.ime())
             }
         }
-        rest(2500)
+        keys()
         shot("86-fold8-cover-keyboard")
         // Half of the inner screen, next to another app.
         sh("wm size 1214x1848")
