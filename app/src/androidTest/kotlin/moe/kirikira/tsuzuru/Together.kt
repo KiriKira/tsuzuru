@@ -256,8 +256,7 @@ class Together : Instrumentation() {
         rest(1500)
         when (phase) {
             "notes" -> step("notes", ::notes)
-            "writing", "markdown", "split", "typing", "notes" -> step("hunt", ::hunt)
-            "typing-" -> step("typing", ::typing)
+            "typing" -> step("typing", ::typing)
             "markdown" -> step("markdown") { roam(1) }
             "split" -> step("split") { roam(2) }
             else -> step("writing") { roam(0) }
@@ -580,57 +579,6 @@ class Together : Instrumentation() {
         check("the button brings back what was deleted in a row", bold, body())
         ui { act.leave(false) }
         rest(500)
-    }
-
-    /** For a while: undo of bold over and over, to catch the one that does not come. */
-    private fun hunt() {
-        val began = SystemClock.uptimeMillis()
-        fun now() = SystemClock.uptimeMillis() - began
-        for (n in 1..14) {
-            open("---\ntitle: \"样式\"\n---\n\n开头。\n\n## 标题\n\n第一段文字在这里。\n\n最后。\n")
-            val b = find<RichEdit>()!!
-            show(b)
-            put(b, ui { b.text.indexOf("最后。") } + 3)
-            type("nihao ")
-            val typed = body()
-            rest(1500)
-            val log = java.util.Collections.synchronizedList(ArrayList<String>())
-            ui {
-                val undo = b.onUndo
-                b.onUndo = {
-                    log += "${now()} app ${if (it) "redo" else "undo"}"
-                    undo?.invoke(it)
-                }
-                val edited = b.onEdited
-                b.onEdited = {
-                    log += "${now()} app edited"
-                    edited?.invoke()
-                }
-                b.setSelection(b.text.indexOf("文字"), b.text.indexOf("文字") + 2)
-                b.toggle(Mark.Bold)
-            }
-            rest(500)
-            val bold = body()
-            put(b, ui { b.selectionEnd })
-            if (n % 2 == 0) rest(600)
-            var bad = typed == bold
-            for ((k, want) in listOf("undo" to typed, "redo" to bold, "undo" to typed)) {
-                log += "${now()} tap $k"
-                key(k, 0)
-                var i = 0
-                // Looking commits what is open, which might be what hides it.
-                if (n % 4 < 2) rest(900)
-                while (body() != want && i++ < 40) rest(60)
-                if (n % 4 < 2 && i > 0) bad = true
-                log += "${now()} ${if (i > 40) "NOTHING" else "done"}"
-                if (i > 40 || i > 11) bad = true
-                if (i > 40) shot("h$n-$k-${log.size}")
-                rest(300)
-            }
-            say("${if (bad) "FAIL" else "ok  "} round $n, sel ${sel(b)}, typed ${typed.takeLast(6).replace("\n", "/")}")
-            if (bad) for (l in log.toList()) say("     $l")
-        }
-        if ("FAIL round" in report) failed++
     }
 
     private fun notes() {
