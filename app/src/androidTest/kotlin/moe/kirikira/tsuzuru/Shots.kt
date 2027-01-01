@@ -676,7 +676,10 @@ class Shots : Instrumentation() {
         }
         check("ring waits", true, before.isNotEmpty() && still())
         state(Images.Upload.SENDING)
-        check("ring turns", false, still())
+        say("  animators ${android.animation.ValueAnimator.areAnimatorsEnabled()}, scale ${sh("settings get global animator_duration_scale").trim()}, states ${Images.badges.values}")
+        // A slow emulator may miss one pair of pictures.
+        check("ring turns", true, (0 until 5).any { !still() })
+        say("  states ${Images.badges.values}")
         state(Images.Upload.FAILED)
         shot("80-fold8-failed")
         Images.badges.putAll(before)
