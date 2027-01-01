@@ -5,9 +5,10 @@
 set -uo pipefail
 mkdir -p shots
 K=dev.typemore.ime
+# Before the screen changes, which is when Android looks at it, see device.sh.
+adb shell settings put global hide_error_dialogs 1
 adb shell wm size 1230x1366
 adb shell wm density 262
-adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb install -r "$1"/app-bench.apk || exit 1
 adb install -r "$1"/app-bench-androidTest.apk || exit 1
@@ -27,6 +28,7 @@ adb shell ime enable $K/.ime.TypemoreService
 adb shell ime set $K/.ime.TypemoreService
 # It unpacks its dictionaries first.
 for _ in $(seq 30); do adb shell run-as $K ls files 2> /dev/null | grep -q '^zh' && break; sleep 1; done
+adb shell am force-stop com.google.android.apps.nexuslauncher
 adb logcat -c
 timeout 300 adb shell am instrument -w -e phase "$2" moe.kirikira.tsuzuru.test/moe.kirikira.tsuzuru.Together | tee "shots/$2.txt"
 adb pull /sdcard/Android/data/moe.kirikira.tsuzuru/files/shots/. shots/ > /dev/null
