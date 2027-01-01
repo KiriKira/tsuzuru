@@ -57,4 +57,17 @@ convert shots/91-return.png -resize 540x -quality 72 shots/91-return.webp
 echo "@@ 91-return.webp $(base64 -w0 shots/91-return.webp)"
 adb logcat -d -s AndroidRuntime:E tsuzuru:E | tail -40
 adb shell pidof moe.kirikira.tsuzuru >/dev/null && echo "release runs" || { echo "release does not run"; exit 1; }
+# The icon as the system cuts and sizes it: among the other apps, and large.
+adb shell input keyevent HOME
+sleep 2
+adb shell input swipe 540 1900 540 400 200
+sleep 3
+adb exec-out screencap -p > shots/92-icon.png
+adb shell am start -W -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:moe.kirikira.tsuzuru
+sleep 3
+adb exec-out screencap -p > shots/93-icon-large.png
+for n in 92-icon 93-icon-large; do
+  convert shots/$n.png -resize 540x -quality 80 shots/$n.webp
+  echo "@@ $n.webp $(base64 -w0 shots/$n.webp)"
+done
 grep -q "^OK" shots/instrument.txt
