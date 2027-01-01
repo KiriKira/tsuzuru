@@ -65,7 +65,7 @@ class MainActivity : Activity() {
         /** Width of the list when there is room for an article next to it, otherwise 0. The crease, if any, parts the two. */
         fun listWidth(): Int {
             fold?.let { if (it.vertical && it.at > dp(280)) return it.at }
-            return if (resources.configuration.screenWidthDp >= 840) dp(320) else 0
+            return if (resources.configuration.screenWidthDp >= 800) dp(320) else 0
         }
 
         fun editorLeft(mode: Int = editor?.mode ?: 0) = if (Prefs.sidebar && mode != 2) listWidth() else 0

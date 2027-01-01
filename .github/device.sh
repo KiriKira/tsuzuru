@@ -7,6 +7,8 @@ adb install -r app/build/outputs/apk/bench/app-bench.apk || exit 1
 adb install -r app/build/outputs/apk/androidTest/bench/app-bench-androidTest.apk || exit 1
 # The phone does this by itself after a day or so.
 adb shell cmd package compile -m speed -f moe.kirikira.tsuzuru
+# The emulator is slow enough for its own launcher to be reported as hanging, on top of the app.
+adb shell settings put global hide_error_dialogs 1
 adb logcat -c
 timeout 600 adb shell am instrument -w ${ONLY:+-e only $ONLY} moe.kirikira.tsuzuru.test/moe.kirikira.tsuzuru.Shots | tee shots/instrument.txt
 adb pull /sdcard/Android/data/moe.kirikira.tsuzuru/files/shots/. shots/ >/dev/null

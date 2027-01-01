@@ -247,11 +247,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
     override fun onMeasure(ws: Int, hs: Int) {
         val w = MeasureSpec.getSize(ws)
         if (span > 0 && w != span && !loading) {
-            // Before the text is laid out to the new width: remember what is being read.
-            if (hold == null && !switching) {
-                val at = pane.anchor().first
-                hold = Hold(at, (pane.screenY(at) ?: 0f) - pane.coverTop, pane.scrollY == 0)
-            }
+            grab()
             span = w
             post { reshape() }
         }
@@ -261,6 +257,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
 
     /** The window became wider, narrower or half folded. Nothing is opened again, so nothing is lost. */
     fun reshape() {
+        grab()
         segments.icon(2, if (side()) R.drawable.ic_splitside else R.drawable.ic_split)
         corner()
         val s = RichStyle.of(act)
@@ -272,22 +269,38 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         }
         split.requestLayout()
         covers()
-        // Pictures take on their new width a frame later, so this runs twice.
-        onLaidOut {
-            settleAt()
-            post {
-                split.requestLayout()
-                onLaidOut {
-                    settleAt()
-                    hold = null
-                }
-            }
+    }
+
+    private val keepPlace = ViewTreeObserver.OnPreDrawListener {
+        settleAt()
+        true
+    }
+    private val letGo = Runnable {
+        hold = null
+        viewTreeObserver.removeOnPreDrawListener(keepPlace)
+    }
+
+    /**
+     * Remembers what is being read, before the text is laid out to a new width. Pictures, the list and
+     * the bars each settle in their own time, so the place is kept on every frame until all have.
+     */
+    private fun grab() {
+        if (switching || !isAttachedToWindow) return
+        if (hold == null) {
+            val at = pane.anchor().first
+            hold = Hold(at, (pane.screenY(at) ?: return) - pane.coverTop, pane.scrollY == 0)
+            viewTreeObserver.addOnPreDrawListener(keepPlace)
         }
+        removeCallbacks(letGo)
+        postDelayed(letGo, 700)
     }
 
     private fun settleAt() {
         val h = hold ?: return
-        if (pane.touching) return
+        if (pane.touching) {
+            hold = null
+            return
+        }
         if (h.top) pane.scrollTo(0, 0) else pane.putAt(h.at, h.y + pane.coverTop)
         if (active.hasFocus()) pane.follow(false)
         if (mode == 2) syncScroll(pane, other)

@@ -249,7 +249,7 @@ class Library(private val act: MainActivity, private val p: Palette) : FrameLayo
 
         override fun onDraw(c: Canvas) {
             if (doc.id == current) {
-                stitch.paint.color = p.accentSoft
+                stitch.paint.color = p.raised
                 c.drawRoundRect(dp(40).toFloat(), dp(6).toFloat(), width - dp(10).toFloat(), height - dp(6).toFloat(), dp(12).toFloat(), dp(12).toFloat(), stitch.paint)
             }
             val x = dp(27).toFloat()
@@ -257,8 +257,8 @@ class Library(private val act: MainActivity, private val p: Palette) : FrameLayo
             stitch.vertical(c, x, if (first) knot else 0f, if (last) knot else height.toFloat(), p.border)
             stitch.paint.color = p.desk
             c.drawCircle(x, knot, dp(7).toFloat(), stitch.paint)
-            stitch.paint.color = if (doc.pinned) p.accent else p.faint
-            c.drawCircle(x, knot, dp(if (doc.pinned) 4 else 3).toFloat(), stitch.paint)
+            stitch.paint.color = if (doc.pinned || doc.id == current) p.accent else p.faint
+            c.drawCircle(x, knot, dp(if (doc.pinned || doc.id == current) 4 else 3).toFloat(), stitch.paint)
             c.translate(dp(48).toFloat(), dp(18).toFloat())
             a!!.draw(c)
             c.translate(0f, a!!.height.toFloat())
