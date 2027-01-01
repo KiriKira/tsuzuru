@@ -1145,7 +1145,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             post {
                 if (rows.size < list.size) host.toast("${list.size - rows.size} 张图片读不出来")
                 if (rows.isEmpty()) return@post
-                // Pictures picked together become one album on the site.
+                // Pictures picked together become one album.
                 if (active === rich) rich.insert(rows.mapIndexed { i, r -> Block(Kind.IMAGE, OBJ.toString(), image = Mark.Image(r.url ?: r.local, ""), album = i > 0) })
                 else source.block(rows.joinToString("\n") { "![](${it.url ?: it.local})" })
                 if (rows.any { it.url == null }) {

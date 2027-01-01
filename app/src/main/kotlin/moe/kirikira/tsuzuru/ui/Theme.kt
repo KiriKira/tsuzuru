@@ -10,7 +10,7 @@ import moe.kirikira.tsuzuru.core.Tone
 import moe.kirikira.tsuzuru.data.Prefs
 import java.io.File
 
-/** Colours of kirikira.moe (src/styles/global.css), plus two for the app's own chrome. */
+/** Colours of the default style, plus two for the app's own chrome. */
 class Palette(val dark: Boolean) {
     val desk = if (dark) 0xFF101315.toInt() else 0xFFF4F6F7.toInt()
     val page = if (dark) 0xFF15191C.toInt() else 0xFFFFFFFF.toInt()
@@ -60,7 +60,7 @@ class Palette(val dark: Boolean) {
 }
 
 object Fonts {
-    /** The site's faces for Latin, the phone's own for Chinese and Japanese. */
+    /** The default style's faces for Latin, the phone's own for Chinese and Japanese. */
     lateinit var ui: Typeface
     lateinit var head: Typeface
     lateinit var mono: Typeface

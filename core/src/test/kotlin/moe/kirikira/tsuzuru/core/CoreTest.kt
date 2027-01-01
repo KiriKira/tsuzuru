@@ -6,16 +6,27 @@ import java.time.Instant
 
 class CoreTest {
     @Test fun frontMatterTouchesOnlyWhatChanged() {
-        val raw = "---\ntitle: \"旧\"\ncid: \"9\"\ntags:\n  - a\n  - 'b c'\nmusic:\n  title: x\n---\n"
+        val raw = "---\ntitle: \"旧\"\ncustom: \"9\"\ntags:\n  - a\n  - 'b c'\nmusic:\n  title: x\n---\n"
         val f = FrontMatter(raw)
         assertEquals("旧", f["title"])
         assertEquals(listOf("a", "b c"), f.list("tags"))
         assertEquals(raw, f.render())
         f["title"] = "新 \"题\""
         f.setList("tags", listOf("x"))
-        assertEquals("---\ntitle: \"新 \\\"题\\\"\"\ncid: \"9\"\ntags: [\"x\"]\nmusic:\n  title: x\n---\n", f.render())
+        assertEquals("---\ntitle: \"新 \\\"题\\\"\"\ncustom: \"9\"\ntags: [\"x\"]\nmusic:\n  title: x\n---\n", f.render())
         assertEquals("新 \"题\"", FrontMatter(f.render())["title"])
         assertEquals("", FrontMatter("").render())
+    }
+
+    @Test fun frontMatterKeepsTheNamesAnArticleUses() {
+        val f = FrontMatter("---\ncategories:\n  - a\n  - b\ndescription: x\npubDate: 2026-01-02\n---\n")
+        assertEquals(listOf("a", "b"), f.categories)
+        assertEquals("description", f.key(FrontMatter.EXCERPT))
+        assertEquals("pubDate", f.key(FrontMatter.DATE))
+        val none = FrontMatter("")
+        assertEquals("date", none.key(FrontMatter.DATE))
+        assertEquals(emptyList<String>(), none.categories)
+        assertEquals(listOf("c"), FrontMatter("---\ncategory: \"c\"\n---\n").categories)
     }
 
     @Test fun edits() {

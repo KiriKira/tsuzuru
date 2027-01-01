@@ -441,10 +441,10 @@ class Shots : Instrumentation() {
     private fun gallery() {
         val sea = photo(1600, 1000, 0xFF7FA7C4.toInt(), 0xFFF2C9A5.toInt())
         val tall = photo(900, 1300, 0xFF31475E.toInt(), 0xFFB5838D.toInt())
-        open("---\ntitle: \"别惦记你那 All In BOOM 了，来用容器跑软路由吧\"\ndate: 2026-03-01T10:00:00Z\ncategory: \"折腾\"\ntags: []\ndraft: false\n---\n\n把软路由塞进容器以后，升级、回滚和备份都变成了一条命令。\n")
+        open("---\ntitle: \"给阳台的番茄搭一个自动浇水的小装置\"\ndate: 2026-03-01T10:00:00Z\ncategory: \"折腾\"\ntags: []\ndraft: false\n---\n\n一个水泵、一块开发板和一段不到一百行的程序，出门一周也不用担心。\n")
         ui { act.leave(false) }
         rest()
-        open("---\ntitle: \"2025 年终结算（上）\"\ndate: 2026-02-27T15:40:00Z\ncategory: \"无情安利\"\ntags: []\ndraft: false\n---\n\n今年读了一些书，走了一些路，也终于把拖了三年的博客重构写完了。\n")
+        open("---\ntitle: \"读书笔记：慢下来的夏天\"\ndate: 2026-02-27T15:40:00Z\ncategory: \"读书\"\ntags: []\ndraft: false\n---\n\n今年读了一些书，走了一些路，也终于把拖了三年的那本厚书读完了。\n")
         ui { act.leave(false) }
         rest()
         val id = open(SAMPLE.replace("SEA", sea).replace("TALL", tall))
@@ -592,7 +592,7 @@ class Shots : Instrumentation() {
         say("  unfolded: ${size()}")
         val sea = photo(1600, 1000, 0xFF7FA7C4.toInt(), 0xFFF2C9A5.toInt())
         val tall = photo(900, 1300, 0xFF31475E.toInt(), 0xFFB5838D.toInt())
-        for (t in listOf("别惦记你那 All In BOOM 了，来用容器跑软路由吧" to "把软路由塞进容器以后，升级、回滚和备份都变成了一条命令。", "2025 年终结算（上）" to "今年读了一些书，走了一些路，也终于把拖了三年的博客重构写完了。")) {
+        for (t in listOf("给阳台的番茄搭一个自动浇水的小装置" to "一个水泵、一块开发板和一段不到一百行的程序，出门一周也不用担心。", "读书笔记：慢下来的夏天" to "今年读了一些书，走了一些路，也终于把拖了三年的那本厚书读完了。")) {
             open(Store.newArticle(t.first, t.second + "\n"))
             ui { act.leave(false) }
             rest()
@@ -798,7 +798,7 @@ draft: true
 
 ## 先把想法记下来
 
-灵感来的时候，最怕的是工具挡在前面。打开、写、合上，它应该像一张[纸](https://kirikira.moe)，而不是一间`控制室`。
+灵感来的时候，最怕的是工具挡在前面。打开、写、合上，它应该像一张[纸](https://example.com)，而不是一间`控制室`。
 
 > 好的工具会消失在手里，留下的只有正在做的事。
 

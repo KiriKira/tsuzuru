@@ -23,7 +23,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-/** Writing mode: the article as the site shows it, edited in place. */
+/** Writing mode: the article as it will look, edited in place. */
 class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.palette) {
     private val frame = Frame(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
     var rich = RichText(style, frame, Images.screen)
