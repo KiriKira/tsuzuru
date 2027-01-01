@@ -1136,7 +1136,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
                 if (active === rich) rich.insert(rows.mapIndexed { i, r -> Block(Kind.IMAGE, OBJ.toString(), image = Mark.Image(r.url ?: r.local, ""), album = i > 0) })
                 else source.block(rows.joinToString("\n") { "![](${it.url ?: it.local})" })
                 if (rows.any { it.url == null }) {
-                    for (r in rows) if (r.url == null) Images.badges[r.local] = "待上传"
+                    for (r in rows) if (r.url == null) Images.badges.putIfAbsent(r.local, Images.Upload.WAITING)
                     Uploader.kick()
                 }
             }

@@ -1,9 +1,11 @@
 package moe.kirikira.tsuzuru.edit
 
+import android.animation.ValueAnimator
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
+import android.os.SystemClock
 import android.text.Editable
 import android.text.Layout
 import android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
@@ -135,6 +137,33 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
             }
         }
         pending = null
+    }
+
+    /**
+     * Upload rings go on top, not into the text: the system keeps drawn text and would not turn them.
+     * They only turn, and only ask for frames, while something in sight is really being sent.
+     */
+    override fun onDraw(c: Canvas) {
+        super.onDraw(c)
+        val l = layout ?: return
+        if (Images.badges.isEmpty()) return
+        val clip = c.clipBounds
+        val t = text
+        val from = l.getLineStart(l.getLineForVertical(clip.top - extendedPaddingTop))
+        val to = l.getLineEnd(l.getLineForVertical(clip.bottom - extendedPaddingTop))
+        val moving = ValueAnimator.areAnimatorsEnabled()
+        var turning = false
+        for (o in t.getSpans(from, to, ImageObject::class.java)) {
+            val state = Images.badges[o.image.url] ?: continue
+            val at = t.getSpanStart(o)
+            val sending = moving && state == Images.Upload.SENDING
+            val n = c.save()
+            c.translate(compoundPaddingLeft + l.getPrimaryHorizontal(at), (extendedPaddingTop + l.getLineBaseline(l.getLineForOffset(at)) - o.rise).toFloat())
+            o.badge(c, state, if (sending) SystemClock.uptimeMillis() % 900 * .4f else 0f)
+            c.restoreToCount(n)
+            turning = turning || sending
+        }
+        if (turning) postInvalidateOnAnimation()
     }
 
     override fun drawBehind(c: Canvas, l: Layout, top: Int, bottom: Int) = rich.drawBehind(c, text, l, l.width, top, bottom)
