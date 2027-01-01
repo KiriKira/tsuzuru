@@ -347,8 +347,12 @@ class Together : Instrumentation() {
         check("$n stays at the end", end, sel(e).second)
         check("$n keeps the focus at the end", true, ui { e.hasFocus() })
         shot("$n-end")
-        for (i in 1..14) if (sel(e).second > 0) pull(0, -95, 1600)
-        check("$n up to the start", 0, sel(e).second)
+        // It stays below the finger on the first line, and goes to the very start when pulled there.
+        fun line() = ui { e.layout.getLineForOffset(e.selectionEnd) }
+        for (i in 1..14) if (line() > 0) pull(0, -95, 1600)
+        check("$n up to the first line", 0, line())
+        for (i in 1..3) if (sel(e).second > 0) pull(-95, 0, 600)
+        check("$n left to the start", 0, sel(e).second)
         pull(-95, 0, 600)
         rest(900)
         check("$n keeps the focus at the start", true, ui { e.hasFocus() })
