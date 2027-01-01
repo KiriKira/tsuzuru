@@ -79,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phase: [writing, markdown, split, notes]
+        phase: [writing, markdown, split, typing, notes]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

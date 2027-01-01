@@ -159,7 +159,8 @@ class Pane(context: Context, val edit: BaseEdit) : ScrollView(context) {
         val target = when {
             to <= from -> return
             Prefs.typewriter -> top - coverTop - (to - from) * .4f
-            top - gap < from -> top - gap - coverTop
+            // On the first line the title above it is wanted back whole.
+            top - gap < from -> if (r.top <= edit.extendedPaddingTop + r.height() * 2 && bottom + gap <= height - coverBottom) 0f else top - gap - coverTop
             bottom + gap > to -> bottom + gap - height + coverBottom
             else -> return
         }.toInt().coerceIn(0, max(0, column.height - height))

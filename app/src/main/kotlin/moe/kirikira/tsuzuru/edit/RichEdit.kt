@@ -67,6 +67,9 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
         }
     }
 
+    /** Every line ends with a break here, the last one too. */
+    override val closing get() = 1
+
     override fun sizeAt(offset: Int) = rich.spanAt(text, offset.coerceAtMost(text.length - 1))?.textSize ?: textSize
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {

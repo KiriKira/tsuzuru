@@ -162,7 +162,9 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             includeFontPadding = false
             setLineSpacing(0f, 1.2f)
             textCursorDrawable = rounded(p.accent, act.d).apply { setSize(dp(2), 0) }
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            // The second one tells keyboards that up and down lead somewhere, without making it a field for several lines.
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE
+            setOnFocusChangeListener { _, on -> if (on) pane.glide(0, true) }
             // Wraps on screen, yet Enter moves on to the article.
             setHorizontallyScrolling(false)
             maxLines = 6

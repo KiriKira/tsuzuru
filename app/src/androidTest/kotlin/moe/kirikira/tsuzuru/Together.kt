@@ -107,8 +107,8 @@ class Together : Instrumentation() {
         if (what == MotionEvent.ACTION_DOWN) t0 = now
         val e = MotionEvent.obtain(t0, now, what, x, y, 0)
         e.source = InputDevice.SOURCE_TOUCHSCREEN
-        uiAutomation.injectInputEvent(e, true)
-        e.recycle()
+        // Without waiting for the app: two taps must not drift apart when the emulator is slow.
+        uiAutomation.injectInputEvent(e, false)
     }
 
     private fun tap(x: Float, y: Float, then: Long = 120) {
@@ -221,6 +221,7 @@ class Together : Instrumentation() {
         rest(1500)
         when (phase) {
             "notes" -> step("notes", ::notes)
+            "typing" -> step("typing", ::typing)
             "markdown" -> step("markdown") { roam(1) }
             "split" -> step("split") { roam(2) }
             else -> step("writing") { roam(0) }
@@ -337,6 +338,106 @@ class Together : Instrumentation() {
         check("$n nothing was changed", article.substringAfter("\n---\n").trim('\n'), body())
         ui { act.leave(false) }
         rest(900)
+    }
+
+    // ---- keys ----
+
+    /** Where the keys of the split keyboard are, on a picture of the screen that is 666.7 by 740. */
+    private val keys = buildMap {
+        "qwertyuiop".zip(listOf(38, 87, 137, 186, 235, 431, 480, 530, 580, 629)) { c, x -> put("$c", x to 526) }
+        "asdfghjkl".zip(listOf(51, 98, 145, 191, 237, 430, 476, 523, 569)) { c, x -> put("$c", x to 573) }
+        "zxcvbnm".zip(listOf(98, 145, 191, 236, 430, 476, 523)) { c, x -> put("$c", x to 622) }
+        put("del", 622 to 622)
+        put(" ", 356 to 667)
+        put("enter", 622 to 667)
+        put("undo", 74 to 479)
+        put("redo", 197 to 479)
+    }
+
+    private fun at(k: String) = keys.getValue(k).let { (x, y) -> act.window.decorView.width * x / 666.7f to act.window.decorView.height * y / 740f }
+    private fun key(k: String, then: Long = 150) = at(k).let { (x, y) -> tap(x, y, then) }
+    private fun type(s: String) {
+        for (c in s) key("$c")
+        rest(700)
+    }
+
+    private fun typing() {
+        open("---\ntitle: \"打字\"\n---\n\n## 标题\n\n- 一\n\n第一段文字在这里。\n\n最后。\n")
+        val e = find<RichEdit>()!!
+        show(e)
+        shot("t-keyboard")
+        fun find(s: String) = ui { e.text.indexOf(s) }
+        fun said(name: String, want: String) = check(name, want, body())
+
+        put(e, find("最后。") + 3)
+        type("nihao ")
+        said("pinyin", "## 标题\n\n- 一\n\n第一段文字在这里。\n\n最后。你好")
+        shot("t-pinyin")
+        put(e, find("一") + 1)
+        key("enter", 500)
+        type("shijie ")
+        said("enter in a list", "## 标题\n\n- 一\n- 世界\n\n第一段文字在这里。\n\n最后。你好")
+        shot("t-list")
+        key("del", 500)
+        key("del", 500)
+        key("del", 500)
+        say("   three deletions: ${body()}")
+        key("undo", 700)
+        say("   undone once: ${body()}")
+        key("undo", 700)
+        say("   undone twice: ${body()}")
+        key("undo", 700)
+        say("   undone three times: ${body()}")
+
+        // What only changes how it looks: the keyboard cannot see that it was undone.
+        open("---\ntitle: \"样式\"\n---\n\n## 标题\n\n第一段文字在这里。\n\n最后。\n")
+        val b = find<RichEdit>()!!
+        show(b)
+        put(b, ui { b.text.indexOf("最后。") } + 3)
+        type("nihao ")
+        val typed = body()
+        rest(1500)
+        ui {
+            b.setSelection(b.text.indexOf("文字"), b.text.indexOf("文字") + 2)
+            b.toggle(Mark.Bold)
+        }
+        rest(500)
+        val bold = body()
+        say("   ${bold.replace("\n\n", " / ")}")
+        key("undo", 900)
+        check("undo takes only the bold back", typed, body())
+        key("redo", 900)
+        check("redo makes it bold again", bold, body())
+        key("undo", 900)
+        check("undo once more", typed, body())
+        put(b, 0)
+        key("del", 900)
+        say("   deleted at the start of the heading: ${body().replace("\n\n", " / ")}")
+        shot("t-heading")
+        key("undo", 900)
+        check("undo makes it a heading again", typed, body())
+
+        // The space bar moves the caret, the delete key deletes as far as it is pulled.
+        put(b, ui { b.text.indexOf("在这里") })
+        val from = sel(b).second
+        val (sx, sy) = at(" ")
+        var v = watch(b) { drag(sx, sy, sx - 60 * d, sy, 300, 100) }
+        trace("space bar", v)
+        rest(400)
+        check("the space bar moves the caret to the left", true, sel(b).let { it.first == it.second && it.second < from })
+        check("and types nothing", typed, body())
+        put(b, ui { b.text.indexOf("在这里") })
+        val (dx, dy) = at("del")
+        v = watch(b) { drag(dx, dy, dx - 70 * d, dy, 400, 200) }
+        trace("delete key", v)
+        rest(600)
+        say("   pulled the delete key: ${body().replace("\n\n", " / ")}")
+        shot("t-deleted")
+        check("the delete key deletes", true, body().length < typed.length)
+        key("undo", 900)
+        check("undo brings it back", typed, body())
+        ui { act.leave(false) }
+        rest(500)
     }
 
     private fun notes() {

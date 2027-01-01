@@ -16,8 +16,11 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedText
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
+import android.view.inputmethod.SurroundingText
 import android.widget.EditText
 import moe.kirikira.tsuzuru.data.Prefs
 import moe.kirikira.tsuzuru.ui.Palette
@@ -119,7 +122,31 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
                 if (before == 1 && after == 0 && !composing && selectionStart == selectionEnd && backspace()) return true
                 return super.deleteSurroundingText(before, after)
             }
+
+            override fun setSelection(start: Int, end: Int) = super.setSelection(start, end).also { keepInside() }
+
+            // Keyboards look here whether there is anywhere left to go, and what there is to select.
+            override fun getTextAfterCursor(n: Int, flags: Int): CharSequence? = super.getTextAfterCursor(n, flags)?.let { visible(it, max(selectionStart, selectionEnd) + it.length) }
+            override fun getExtractedText(r: ExtractedTextRequest?, flags: Int): ExtractedText? = super.getExtractedText(r, flags)?.apply { text = text?.let { visible(it, startOffset + it.length) } }
+
+            @android.annotation.TargetApi(31)
+            override fun getSurroundingText(before: Int, after: Int, flags: Int): SurroundingText? = super.getSurroundingText(before, after, flags)?.let {
+                val t = visible(it.text, it.offset + it.text.length)
+                if (t === it.text || it.offset < 0) it else SurroundingText(t, min(it.selectionStart, t.length), min(it.selectionEnd, t.length), it.offset)
+            }
+
+            private fun visible(t: CharSequence, end: Int) = if (closing > 0 && end > text.length - closing && t.isNotEmpty()) t.subSequence(0, t.length - 1) else t
         }
+    }
+
+    /** How many line breaks at the very end are not part of the article. The caret stays before them. */
+    protected open val closing get() = 0
+
+    private val inside = Runnable { keepInside() }
+
+    private fun keepInside() {
+        val last = text.length - closing
+        if (closing > 0 && last >= 0 && selectionStart == selectionEnd && selectionEnd > last) setSelection(last)
     }
 
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
@@ -132,7 +159,7 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
             onUndo?.invoke(true)
             return true
         }
-        return super.onKeyDown(code, e)
+        return super.onKeyDown(code, e).also { keepInside() }
     }
 
     override fun onTextContextMenuItem(id: Int): Boolean {
@@ -145,7 +172,13 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
 
     override fun onSelectionChanged(s: Int, e: Int) {
         super.onSelectionChanged(s, e)
-        if (ready) onCaret?.invoke()
+        if (!ready) return
+        // A finger or a handle went there. Not right away: an edit that is going on passes through here as well.
+        if (s == e && e > text.length - closing) {
+            removeCallbacks(inside)
+            post(inside)
+        }
+        onCaret?.invoke()
     }
 
     override fun onFocusChanged(focused: Boolean, direction: Int, prev: Rect?) {

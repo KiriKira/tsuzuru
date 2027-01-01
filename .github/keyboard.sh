@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# The editor together with the keyboard Typemore on the running emulator, unfolded like a foldable phone.
+# The editor together with the keyboard Typemore on the running emulator, unfolded like a foldable phone:
+# as many dp as 1968x2184 at 420, with fewer pixels, since the emulator draws without a GPU.
 # Usage: keyboard.sh <folder with the three apps> <phase, see Together.kt>
 set -uo pipefail
 mkdir -p shots
 K=dev.typemore.ime
-adb shell wm size 1968x2184
-adb shell wm density 420
+adb shell wm size 1230x1366
+adb shell wm density 262
+adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb install -r "$1"/app-bench.apk || exit 1
 adb install -r "$1"/app-bench-androidTest.apk || exit 1
