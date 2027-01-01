@@ -201,8 +201,9 @@ class MainActivity : Activity() {
         shown = Configuration(resources.configuration)
         unhinge = Hinge.watch(this) { host.fold = it }
         if (Prefs.lock) guard()
-        b?.getString("open")?.let { open(it, false) }
-        if (b == null) take(intent)
+        if (b != null) b.getString("open")?.let { open(it, false) }
+        else if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_VIEW) take(intent)
+        else if (Prefs.last.isNotEmpty() && Store.get(Prefs.last)?.trashed == 0L) open(Prefs.last, false)
     }
 
     private fun bars() {
@@ -281,6 +282,7 @@ class MainActivity : Activity() {
         val info = Store.get(id) ?: return
         val e = Editor(this, host, info)
         editor = e
+        Prefs.last = id
         host.hideKeyboard()
         host.push(e)
         host.place()
@@ -303,6 +305,7 @@ class MainActivity : Activity() {
     fun leave(animate: Boolean = true) {
         val e = editor ?: return
         editor = null
+        Prefs.last = ""
         host.hideKeyboard()
         e.close()
         if (e.isBlank()) Store.purge(e.id)

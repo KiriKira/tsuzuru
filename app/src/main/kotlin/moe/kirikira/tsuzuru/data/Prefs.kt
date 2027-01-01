@@ -42,6 +42,9 @@ object Prefs {
     var shrink by bool(true)
     var wifiOnly by bool(false)
 
+    /** The article on screen, to come back to next time; empty when the list was. */
+    var last by str("")
+
     /** The list of articles beside the open one, where there is room for both. */
     var sidebar by bool(true)
 

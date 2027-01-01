@@ -128,6 +128,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
 
     private val lit = ArrayList<Pair<ImageView, () -> Boolean>>()
     private var syncing = false
+    private var arriving = false
     private val saver = Runnable { save() }
     private val counter = Executors.newSingleThreadExecutor()
     private val doubleTap = GestureDetector(act, object : GestureDetector.SimpleOnGestureListener() {
@@ -217,7 +218,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
                 if (!loading) {
                     if (e.hasFocus() && active !== e) activate(e)
                     pn.moveCaret()
-                    if (e.hasFocus()) pn.post { pn.follow() }
+                    if (e.hasFocus() && !arriving) pn.post { pn.follow() }
                     if (e === active) lights()
                 }
             }
@@ -240,12 +241,16 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         count()
         lights()
         onLaidOut {
+            // The place left last time counts, even with the caret somewhere else.
+            arriving = true
             val at = min(info.anchor, body.length)
             if (at == 0) pane.scrollTo(0, 0) else pane.scrollToAnchor(toView(active, at), 0f)
             if (!hasFocus()) requestFocus()
             if (body.isBlank() && !reading) {
                 if (title.text.isEmpty()) focus(title) else focusBody(body.length)
             } else active.setSelection(toView(active, min(info.caret, body.length)))
+            if (body.isNotBlank()) grab(false)
+            arriving = false
             thread.update()
         }
     }
@@ -258,7 +263,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
     /** Whether the two editors stand side by side rather than one above the other. */
     private fun side() = host.fold?.vertical ?: wide()
 
-    private class Hold(val at: Int, val y: Float, val top: Boolean)
+    private class Hold(val at: Int, val y: Float, val top: Boolean, val follow: Boolean)
 
     private var hold: Hold? = null
 
@@ -305,11 +310,11 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
      * Remembers what is being read, before the text is laid out to a new width. Pictures, the list and
      * the bars each settle in their own time, so the place is kept on every frame until all have.
      */
-    private fun grab() {
+    private fun grab(follow: Boolean = true) {
         if (switching || !isAttachedToWindow) return
         if (hold == null) {
             val at = pane.anchor().first
-            hold = Hold(at, (pane.screenY(at) ?: return) - pane.coverTop, pane.scrollY == 0)
+            hold = Hold(at, (pane.screenY(at) ?: return) - pane.coverTop, pane.scrollY == 0, follow)
             viewTreeObserver.addOnPreDrawListener(keepPlace)
         }
         removeCallbacks(letGo)
@@ -323,7 +328,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             return
         }
         if (h.top) pane.scrollTo(0, 0) else pane.putAt(h.at, h.y + pane.coverTop)
-        if (active.hasFocus()) pane.follow(false)
+        if (h.follow && active.hasFocus()) pane.follow(false)
         if (mode == 2) syncScroll(pane, other)
         thread.update()
     }

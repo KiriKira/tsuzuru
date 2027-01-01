@@ -43,7 +43,7 @@ class Shots : Instrumentation() {
     override fun onCreate(args: Bundle?) {
         super.onCreate(args)
         only = args?.getString("only")
-        start()
+        launch()
     }
 
     private fun say(s: String) {
@@ -189,10 +189,11 @@ class Shots : Instrumentation() {
             deleteRecursively()
             mkdirs()
         }
-        act = startActivitySync(Intent(targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        launch()
         rest(1500)
         if (only == "fold") step("fold", ::fold) else {
             step("empty") { shot("00-empty") }
+            step("returning", ::returning)
             // The real keyboard would answer the edits made here with some of its own.
             val keyboard = sh("settings get secure default_input_method").trim()
             sh("ime disable $keyboard")
@@ -212,6 +213,46 @@ class Shots : Instrumentation() {
         finish(if (failed == 0) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {
             putString("stream", "\n$report\n${if (failed == 0) "OK" else "FAILURES: $failed"}\n")
         })
+    }
+
+    private fun launch() {
+        act = startActivitySync(Intent(targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+    }
+
+    private fun again() {
+        ui { act.finish() }
+        rest(1200)
+        launch()
+        rest(1800)
+    }
+
+    /** Closed and opened again, the app is where it was. */
+    private fun returning() {
+        val pic = photo(1600, 1000, 0xFF7FA7C4.toInt(), 0xFFF2C9A5.toInt())
+        val id = open(Store.newArticle("return", (1..40).joinToString("\n\n") { if (it % 9 == 4) "![]($pic)" else "第 $it 段，" + "慢慢写下去。".repeat(12) } + "\n"))
+        fun place() = find<Pane>()!!.let { p -> ui { p.anchor().first.let { a -> p.edit.text.substring(a, a + 12) } } }
+        find<Pane>()!!.edit.let { e -> ui { e.requestFocus(); e.setSelection(e.text.indexOf("第 3 段") + 5) } }
+        rest()
+        for (mode in listOf(0, 1)) {
+            ui { act.editor!!.switch(mode) }
+            rest(900)
+            find<Pane>()!!.let { ui { it.scrollTo(0, it.height * 3) } }
+            rest()
+            val was = place()
+            again()
+            check("same article in mode $mode", id to mode, ui { act.editor?.let { it.id to it.mode } })
+            check("same place in mode $mode", was, place())
+            val caret = find<Pane>()!!.edit.let { e -> ui { e.text.substring(0, e.selectionStart).takeLast(5) } }
+            check("same caret in mode $mode", "第 3 段", caret)
+        }
+        ui { act.leave(false) }
+        again()
+        check("list stays the list", true, ui { act.editor == null })
+        open(Store.newArticle("gone", "x\n"))
+        ui { act.trash(act.editor!!.id) }
+        rest()
+        again()
+        check("not back to the bin", true, ui { act.editor == null })
     }
 
     private fun typing() {

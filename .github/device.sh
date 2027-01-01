@@ -46,6 +46,15 @@ sleep 6
 adb exec-out screencap -p > shots/90-release.png
 convert shots/90-release.png -resize 540x -quality 72 shots/90-release.webp 2>/dev/null || { sudo apt-get install -y -q imagemagick >/dev/null 2>&1; convert shots/90-release.png -resize 540x -quality 72 shots/90-release.webp; }
 echo "@@ 90-release.webp $(base64 -w0 shots/90-release.webp)"
+# Killed and started from its icon, it comes back to that article.
+adb shell input keyevent HOME
+sleep 2
+adb shell am force-stop moe.kirikira.tsuzuru
+adb shell am start -W -n moe.kirikira.tsuzuru/.MainActivity
+sleep 4
+adb exec-out screencap -p > shots/91-return.png
+convert shots/91-return.png -resize 540x -quality 72 shots/91-return.webp
+echo "@@ 91-return.webp $(base64 -w0 shots/91-return.webp)"
 adb logcat -d -s AndroidRuntime:E tsuzuru:E | tail -40
 adb shell pidof moe.kirikira.tsuzuru >/dev/null && echo "release runs" || { echo "release does not run"; exit 1; }
 grep -q "^OK" shots/instrument.txt
