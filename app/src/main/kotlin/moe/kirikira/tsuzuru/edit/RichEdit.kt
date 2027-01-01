@@ -439,6 +439,9 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
                 if (off) setSpan(text, s, b.with(kind = Kind.PARAGRAPH, level = 0, indent = 0))
                 else setSpan(text, s, b.with(kind = kind, level = level, checked = false, number = 1, indent = if (kind.isList && b.kind.isList) b.indent else 0, cont = false))
             }
+            // What followed in the same block stands on its own now.
+            val next = text.lineEnd(lines.last().first)
+            if (next < text.length) rich.spanAt(text, next)?.let { if (it.cont && !it.isCode) setSpan(text, next, it.with(cont = false)) }
             rich.decorate(text, lines.first().first, lines.last().first)
         }
         post { onCaret?.invoke() }

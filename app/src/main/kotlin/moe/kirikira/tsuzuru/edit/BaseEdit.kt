@@ -11,7 +11,6 @@ import android.graphics.text.LineBreaker
 import android.text.Editable
 import android.text.InputType
 import android.text.Layout
-import android.text.SpannableStringBuilder
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
@@ -55,7 +54,7 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
 
     init {
         setEditableFactory(object : Editable.Factory() {
-            override fun newEditable(source: CharSequence) = source as? SpannableStringBuilder ?: SpannableStringBuilder(source)
+            override fun newEditable(source: CharSequence) = Page.of(source)
         })
         background = null
         gravity = Gravity.TOP or Gravity.START
@@ -91,6 +90,9 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
             }
         })
     }
+
+    /** No spelling marks in the article; the keyboard still makes its suggestions. */
+    override fun isSuggestionsEnabled() = false
 
     protected inline fun <T> internally(f: () -> T): T {
         val was = internal

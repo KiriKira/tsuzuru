@@ -16,7 +16,6 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import moe.kirikira.tsuzuru.core.Kind
@@ -143,19 +142,6 @@ class Shots : Instrumentation() {
     }
 
     private fun Ime.type(s: String) = s.forEach { ch -> ui { c.commitText(ch.toString(), 1) } }
-    /** The text, its caret and the kind of every line, for finding out where something went wrong. */
-    private fun state(e: RichEdit) = ui {
-        val t = e.text
-        val lines = ArrayList<String>()
-        var s = 0
-        while (s < t.length) {
-            val n = t.indexOf('\n', s).let { if (it < 0) t.length else it + 1 }
-            lines += t.getSpans(s, n, BlockSpan::class.java).joinToString("+") { "${it.kind}@${t.getSpanStart(it) - s}..${t.getSpanEnd(it) - n}" } + ":" + t.substring(s, n).replace("\n", "$")
-            s = n
-        }
-        "caret ${e.selectionStart} composing ${BaseInputConnection.getComposingSpanStart(t)}..${BaseInputConnection.getComposingSpanEnd(t)} | ${lines.joinToString(" | ")}"
-    }
-
     private fun Ime.del() = ui { c.deleteSurroundingText(1, 0) }
 
     override fun onStart() {
@@ -167,11 +153,18 @@ class Shots : Instrumentation() {
         act = startActivitySync(Intent(targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         rest(1500)
         step("empty") { shot("00-empty") }
+        // The real keyboard would answer the edits made here with some of its own.
+        val keyboard = sh("settings get secure default_input_method").trim()
+        sh("ime disable $keyboard")
+        rest()
         step("typing", ::typing)
         step("structure", ::structure)
         step("sourceTyping", ::sourceTyping)
         step("undo", ::undoing)
         step("fuzz", ::fuzz)
+        sh("ime enable $keyboard")
+        sh("ime set $keyboard")
+        rest()
         step("gallery", ::gallery)
         File(out, "report.txt").writeText(report.toString())
         finish(if (failed == 0) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {
@@ -190,17 +183,8 @@ class Shots : Instrumentation() {
         k.pinyin("ma", "吗")
         check("bold while composing", "你好**世界**吗", body())
         k.type("\n")
-        say("  " + state(e))
         k.type("# ")
-        say("  " + state(e))
-        k.type("b")
-        say("  " + state(e))
-        k.del()
-        say("  " + state(e))
-        k.pinyin("bi", "标")
-        say("  " + state(e))
-        k.pinyin("ti", "题")
-        say("  " + state(e))
+        k.pinyin("biaoti", "标题")
         k.type("\n")
         k.pinyin("zhengwen", "正文")
         check("heading shortcut, then plain", "你好**世界**吗\n\n# 标题\n\n正文", body())
@@ -359,7 +343,7 @@ class Shots : Instrumentation() {
         f()
         stop.set(true)
         t.join()
-        say("$name: $n busy samples\n" + hits.entries.sortedByDescending { it.value }.take(70).joinToString("\n") { "    ${it.value * 100 / max(1, n)}% ${it.key}" })
+        say("$name: $n busy samples\n" + hits.entries.filter { it.value < n * .97 || n < 5 }.sortedByDescending { it.value }.take(60).joinToString("\n") { "    ${it.value * 100 / max(1, n)}% ${it.key}" })
     }
 
     private fun undoing() {
@@ -577,7 +561,7 @@ class Shots : Instrumentation() {
         say("keystroke: median %.1f ms, worst %.1f ms; on screen after %.1f ms, worst %.1f ms".format(times[20], times.last(), frames[20], frames.last()))
         profile("typing") { keys() }
         val c = System.nanoTime()
-        ui { act.editor!!.content() }
+        profile("reading") { ui { act.editor!!.content() } }
         say("read back and save: %.1f ms".format((System.nanoTime() - c) / 1e6))
         sh("dumpsys gfxinfo moe.kirikira.tsuzuru reset")
         repeat(4) {

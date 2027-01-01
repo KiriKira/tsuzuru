@@ -34,7 +34,7 @@ fun CharSequence.lineEnd(i: Int): Int = TextUtils.indexOf(this, '\n', i).let { i
 class RichText(val style: RichStyle, val frame: Frame, val loader: Images.Loader) {
 
     fun build(blocks: List<Block>): SpannableStringBuilder {
-        val sb = SpannableStringBuilder()
+        val sb = Page()
         for (b in blocks) append(sb, b)
         decorate(sb, 0, sb.length)
         return sb
