@@ -18,36 +18,74 @@ permissions:
   contents: read
 
 jobs:
-  together:
+  keyboard:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
       - uses: actions/checkout@v7
         with:
           repository: KiriKira/typemore
           ref: ${{ inputs.ref || 'main' }}
-          path: typemore
       - id: at
-        run: echo "sha=$(git -C typemore rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - id: apk
         uses: actions/cache@v6
         with:
           path: keyboard.apk
           key: keyboard-${{ steps.at.outputs.sha }}
-      - uses: actions/setup-java@v6
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@v6
-      - name: Build the keyboard
-        if: steps.apk.outputs.cache-hit != 'true'
-        working-directory: typemore
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 8.14.3
+      - if: steps.apk.outputs.cache-hit != 'true'
         run: |
           rustup target add x86_64-linux-android
-          scripts/build-native.sh x86_64
+          scripts/build-native.sh x86_64 &
+          gradle --console=plain :app:compileDebugKotlin -Pabis=x86_64
+          wait $!
           gradle --console=plain :app:assembleDebug -Pabis=x86_64
-          cp app/build/outputs/apk/debug/app-debug.apk ../keyboard.apk
-      - run: ./gradlew :app:assembleBench :app:assembleBenchAndroidTest
+          cp app/build/outputs/apk/debug/app-debug.apk keyboard.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: keyboard
+          path: keyboard.apk
+          compression-level: 0
+
+  editor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+      - run: |
+          ./gradlew :app:assembleBench :app:assembleBenchAndroidTest
+          mkdir apps && cp app/build/outputs/apk/bench/app-bench.apk app/build/outputs/apk/androidTest/bench/app-bench-androidTest.apk apps/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: editor
+          path: apps/
+          compression-level: 0
+
+  together:
+    needs: [keyboard, editor]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [writing, markdown, split, notes]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: apps
+          merge-multiple: true
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -62,4 +100,4 @@ jobs:
           ram-size: 4096M
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/keyboard.sh keyboard.apk
+          script: bash .github/keyboard.sh apps ${{ matrix.phase }}

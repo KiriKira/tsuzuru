@@ -221,11 +221,9 @@ class Together : Instrumentation() {
         rest(1500)
         when (phase) {
             "notes" -> step("notes", ::notes)
-            else -> {
-                step("writing") { roam(0) }
-                step("markdown") { roam(1) }
-                step("split") { roam(2) }
-            }
+            "markdown" -> step("markdown") { roam(1) }
+            "split" -> step("split") { roam(2) }
+            else -> step("writing") { roam(0) }
         }
         finish(if (failed == 0) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {
             putString("stream", "\n$report\n${if (failed == 0) "OK" else "FAILURES: $failed"}\n")
