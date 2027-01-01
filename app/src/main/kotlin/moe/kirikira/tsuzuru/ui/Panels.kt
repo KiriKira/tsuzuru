@@ -46,7 +46,7 @@ class Panels(private val act: MainActivity) {
         s.action(R.drawable.ic_find, "查找和替换") { s.close { e.openFind() } }
         s.action(R.drawable.ic_typeset, "一键排版", "在中文和英文、数字之间补空格") { s.close { e.typeset() } }
         s.action(R.drawable.ic_history, "历史版本") { s.close { history(e) } }
-        s.action(if (e.locked) R.drawable.ic_unlock else R.drawable.ic_lock, if (e.locked) "解锁" else "锁定，防止误改") { s.close { e.setLocked(!e.locked) } }
+        s.action(if (e.locked) R.drawable.ic_unlock else R.drawable.ic_lock, if (e.locked) "解锁" else "锁定，防止误改") { s.close { e.keepLocked(!e.locked) } }
         s.action(R.drawable.ic_trash, "移到回收站", color = p.accent) { s.close { act.trash(e.id) } }
         s.open()
     }

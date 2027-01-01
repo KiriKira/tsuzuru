@@ -751,12 +751,12 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
     private val doubleTap = GestureDetector(act, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDoubleTap(e: MotionEvent): Boolean {
             if (!reading) return false
-            if (locked) host.toast("这篇文章锁着", "解锁") { setLocked(false) } else lock(false)
+            if (locked) host.toast("这篇文章锁着", "解锁") { keepLocked(false) } else lock(false)
             return true
         }
     })
 
-    fun setLocked(on: Boolean) {
+    fun keepLocked(on: Boolean) {
         locked = on
         Store.flag(id, "locked", if (on) 1 else 0)
         lock(on)
