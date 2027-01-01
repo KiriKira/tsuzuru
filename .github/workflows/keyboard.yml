@@ -5,8 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Typemore 的分支或提交
-        default: main
+        description: Typemore 的分支或提交，不填就用同名分支，没有就用 main
   push:
     branches: ['claude/project-thread-6gy40j']
 
@@ -21,10 +20,20 @@ jobs:
   keyboard:
     runs-on: ubuntu-latest
     steps:
+      # Changes that belong together are on branches of the same name.
+      - id: ref
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          if [ -z "$REF" ]; then
+            REF=main
+            ! git ls-remote --exit-code --heads https://github.com/KiriKira/typemore "$GITHUB_REF_NAME" > /dev/null || REF=$GITHUB_REF_NAME
+          fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
           repository: KiriKira/typemore
-          ref: ${{ inputs.ref || 'main' }}
+          ref: ${{ steps.ref.outputs.ref }}
       - id: at
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - id: apk

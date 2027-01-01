@@ -344,9 +344,9 @@ class Together : Instrumentation() {
 
     /** Where the keys of the split keyboard are, on a picture of the screen that is 666.7 by 740. */
     private val keys = buildMap {
-        "qwertyuiop".zip(listOf(38, 87, 137, 186, 235, 431, 480, 530, 580, 629)) { c, x -> put("$c", x to 526) }
-        "asdfghjkl".zip(listOf(51, 98, 145, 191, 237, 430, 476, 523, 569)) { c, x -> put("$c", x to 573) }
-        "zxcvbnm".zip(listOf(98, 145, 191, 236, 430, 476, 523)) { c, x -> put("$c", x to 622) }
+        "qwertyuiop".toList().zip(listOf(38, 87, 137, 186, 235, 431, 480, 530, 580, 629)) { c, x -> put("$c", x to 526) }
+        "asdfghjkl".toList().zip(listOf(51, 98, 145, 191, 237, 430, 476, 523, 569)) { c, x -> put("$c", x to 573) }
+        "zxcvbnm".toList().zip(listOf(98, 145, 191, 236, 430, 476, 523)) { c, x -> put("$c", x to 622) }
         put("del", 622 to 622)
         put(" ", 356 to 667)
         put("enter", 622 to 667)
@@ -406,6 +406,7 @@ class Together : Instrumentation() {
         say("   ${bold.replace("\n\n", " / ")}")
         key("undo", 900)
         check("undo takes only the bold back", typed, body())
+        check("and stays there", ui { b.text.indexOf("文字") } + 2, sel(b).second)
         key("redo", 900)
         check("redo makes it bold again", bold, body())
         key("undo", 900)

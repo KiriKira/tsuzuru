@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.text.LineBreaker
+import android.os.Bundle
 import android.text.Editable
 import android.text.InputType
 import android.text.Layout
@@ -39,6 +40,9 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
     private var dragging = false
 
     var onEdited: (() -> Unit)? = null
+
+    /** Before the writer changes anything: [wipe] if characters only go, [apart] if it is to be undone on its own. */
+    var onChanging: ((wipe: Boolean, apart: Boolean) -> Unit)? = null
     var onCaret: (() -> Unit)? = null
     var onUndo: ((redo: Boolean) -> Unit)? = null
 
@@ -76,7 +80,9 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
             private var n = 0
             private var was = 0
             override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
-                if (ready && !internal) before(text, start, count, after)
+                if (!ready || internal) return
+                onChanging?.invoke(count > 0 && after == 0 && !spelling && batches == 0, count > 0 && selectionStart != selectionEnd)
+                before(text, start, count, after)
             }
 
             override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
@@ -115,9 +121,37 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
 
     val composing: Boolean get() = BaseInputConnection.getComposingSpanStart(text).let { it >= 0 && it != BaseInputConnection.getComposingSpanEnd(text) }
 
+    /** The keyboard is changing what is being spelled, such as pinyin. That is no deleting, even if nothing is left. */
+    private var spelling = false
+    private var batches = 0
+
     override fun onCreateInputConnection(info: EditorInfo): InputConnection? {
         val base = super.onCreateInputConnection(info) ?: return null
+        batches = 0
+        // Undoing may change only how the text looks, which a keyboard cannot see. This tells it that the menu entry is enough.
+        info.extras = (info.extras ?: Bundle()).apply { putBoolean("dev.typemore.ime.UNDO", true) }
         return object : InputConnectionWrapper(base, true) {
+            private inline fun spell(f: () -> Boolean): Boolean {
+                spelling = true
+                try {
+                    return f()
+                } finally {
+                    spelling = false
+                }
+            }
+
+            override fun setComposingText(t: CharSequence?, at: Int) = spell { super.setComposingText(t, at) }
+            override fun commitText(t: CharSequence?, at: Int) = if (composing) spell { super.commitText(t, at) } else super.commitText(t, at)
+            override fun beginBatchEdit(): Boolean {
+                batches++
+                return super.beginBatchEdit()
+            }
+
+            override fun endBatchEdit(): Boolean {
+                if (batches > 0) batches--
+                return super.endBatchEdit()
+            }
+
             override fun deleteSurroundingText(before: Int, after: Int): Boolean {
                 if (before == 1 && after == 0 && !composing && selectionStart == selectionEnd && backspace()) return true
                 return super.deleteSurroundingText(before, after)
