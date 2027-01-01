@@ -18,8 +18,6 @@ import moe.kirikira.tsuzuru.ui.Fonts
 import moe.kirikira.tsuzuru.ui.Palette
 import moe.kirikira.tsuzuru.ui.RichStyle
 import java.io.File
-import java.time.Instant
-import java.time.OffsetDateTime
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.math.ceil
@@ -65,17 +63,19 @@ object Export {
             .setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE).setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
             .setUseLineSpacingFromFallbacks(false).setIncludePad(false).build()
         val title = fm["title"]?.takeIf { it.isNotBlank() }?.let { StaticLayout.Builder.obtain(it, 0, it.length, paint(style.size * 28 / 15, style.palette.textMuted, Fonts.head), width).setLineSpacing(0f, 1.2f).setIncludePad(false).build() }
-        val meta = listOfNotNull(date(fm["date"]), fm["category"]?.takeIf { it != "未分类" }).joinToString("　").takeIf { it.isNotEmpty() && title != null }
+        val meta = listOfNotNull(date(fm[fm.key(FrontMatter.DATE)]), fm.categories.firstOrNull()?.takeIf { it != "未分类" }).joinToString("　").takeIf { it.isNotEmpty() && title != null }
             ?.let { StaticLayout.Builder.obtain(it, 0, it.length, paint(style.size * 12 / 15, 0xFF989898.toInt(), Fonts.ui), width).setIncludePad(false).build() }
         return Sheet(style, title, meta, body, rich, width)
     }
 
-    /** The blog shows dates in UTC; so does this. */
-    fun date(s: String?): String? = s?.let {
-        try {
-            val t = if (it.length == 10) OffsetDateTime.parse(it + "T00:00:00Z") else Instant.parse(it).atOffset(java.time.ZoneOffset.UTC)
-            "${t.year}年${t.monthValue}月${t.dayOfMonth}日"
-        } catch (_: java.time.format.DateTimeParseException) {
+    private val DAY = Regex("""(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ]\d.*)?""")
+
+    /** The day as written, whatever time and offset follow it. */
+    fun date(s: String?): String? {
+        val (y, m, d) = (DAY.matchEntire(s?.trim() ?: return null) ?: return null).destructured
+        return try {
+            java.time.LocalDate.of(y.toInt(), m.toInt(), d.toInt()).let { "${it.year}年${it.monthValue}月${it.dayOfMonth}日" }
+        } catch (_: java.time.DateTimeException) {
             null
         }
     }

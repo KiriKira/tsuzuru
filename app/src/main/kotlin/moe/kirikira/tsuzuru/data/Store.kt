@@ -119,9 +119,6 @@ object Store {
         val f = FrontMatter("")
         f["title"] = title
         f.setRaw("date", Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString())
-        f["category"] = "未分类"
-        f.setRaw("tags", "[]")
-        f.setRaw("draft", "true")
         return f.render() + "\n" + body
     }
 
@@ -143,7 +140,7 @@ object Store {
         db.update("docs", ContentValues().apply {
             put("title", fm["title"].orEmpty())
             put("excerpt", Words.excerpt(doc))
-            put("category", fm["category"].orEmpty())
+            put("category", fm.categories.firstOrNull().orEmpty())
             put("words", words)
             put("updated", now)
             put("hash", Uploads.sha256(content.toByteArray()))

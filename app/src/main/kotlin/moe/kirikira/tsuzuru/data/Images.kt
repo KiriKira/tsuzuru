@@ -157,7 +157,7 @@ object Images {
     }
 
     /**
-     * Copies a picked picture into the library: WebP, at most 2400 px wide or tall like the site's own
+     * Copies a picked picture into the library: WebP, at most 2400 px wide or tall
      * uploader, which also drops location data. GIF and SVG are kept as they are.
      */
     fun import(uri: Uri): ImageRow {

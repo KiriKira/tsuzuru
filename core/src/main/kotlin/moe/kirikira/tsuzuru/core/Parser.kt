@@ -11,7 +11,7 @@ import org.commonmark.parser.delimiter.DelimiterRun
 
 class TildeNode(val double: Boolean) : CustomNode()
 
-/** `~x~` is subscript and `~~x~~` is strikethrough, as on kirikira.moe. */
+/** `~x~` is subscript and `~~x~~` is strikethrough. */
 private object TildeProcessor : DelimiterProcessor {
     override fun getOpeningCharacter() = '~'
     override fun getClosingCharacter() = '~'

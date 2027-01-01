@@ -69,7 +69,7 @@ class BlockSpan(
         else -> style.lineHeight
     }
 
-    /** Margins of the site's .prose rules. */
+    /** Margins of the default style. */
     val above: Float = when (kind) {
         Kind.HEADING -> textSize * when (level) {
             1 -> 0.8f

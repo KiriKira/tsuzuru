@@ -56,7 +56,7 @@ data class Block(
     /** Code language, or the verbatim source of TABLE / MATH / RAW. */
     val data: String = "",
     val image: Mark.Image? = null,
-    /** Keeps this image on the line right after the previous one, which makes an album on the site. */
+    /** Keeps this image on the line right after the previous one, which makes an album. */
     val album: Boolean = false,
     val origin: Origin? = null,
 ) {

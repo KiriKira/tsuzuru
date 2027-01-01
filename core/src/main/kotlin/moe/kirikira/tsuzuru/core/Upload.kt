@@ -18,7 +18,7 @@ sealed interface ImageHost {
         val bucket: String,
         val accessKey: String,
         val secretKey: String,
-        /** Public address the objects are served from, e.g. https://media.kirikira.moe */
+        /** Public address the objects are served from, e.g. https://img.example.com */
         val publicBase: String,
         val pathTemplate: String = DEFAULT_PATH,
     ) : ImageHost

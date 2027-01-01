@@ -2,7 +2,7 @@ package moe.kirikira.tsuzuru.core
 
 /**
  * Cloud sync contract. Nothing implements [RemoteStore] yet; docs/SYNC.md describes how R2, a Worker
- * or the blog's GitHub repository would. The rules that decide what happens to each document live
+ * or a Git repository would. The rules that decide what happens to each document live
  * here, free of any platform or network code, so the desktop and web versions can share them.
  */
 interface RemoteStore {

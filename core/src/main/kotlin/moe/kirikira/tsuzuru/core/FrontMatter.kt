@@ -2,12 +2,18 @@ package moe.kirikira.tsuzuru.core
 
 /**
  * The few front matter fields the app edits. Only the lines of changed fields are rewritten; unknown
- * keys (cid, legacyId, music…), comments and order stay as they are.
+ * keys, comments and order stay as they are. Site generators name the same thing differently, so each
+ * field goes by the name the article already uses.
  */
 class FrontMatter(raw: String) {
     private val lines: MutableList<String> = raw.trimEnd('\n').split('\n').let {
         if (it.size >= 2) it.subList(1, it.size - 1).toMutableList() else mutableListOf()
     }
+
+    /** The name this article uses for a field, or the usual one when it has none. */
+    fun key(names: List<String>) = names.firstOrNull { at(it) >= 0 } ?: names[0]
+
+    val categories get() = list(key(CATEGORY))
 
     private fun at(key: String) = lines.indexOfFirst { it.startsWith("$key:") }
 
@@ -87,5 +93,11 @@ class FrontMatter(raw: String) {
         }
         s.length >= 2 && s.startsWith('\'') && s.endsWith('\'') -> s.substring(1, s.length - 1).replace("''", "'")
         else -> s
+    }
+
+    companion object {
+        val CATEGORY = listOf("category", "categories")
+        val EXCERPT = listOf("excerpt", "description", "summary")
+        val DATE = listOf("date", "pubDate", "pubDatetime", "publishDate")
     }
 }

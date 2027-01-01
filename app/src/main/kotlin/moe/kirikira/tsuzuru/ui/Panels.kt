@@ -14,6 +14,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.TextView
 import moe.kirikira.tsuzuru.MainActivity
 import moe.kirikira.tsuzuru.R
+import moe.kirikira.tsuzuru.core.FrontMatter
 import moe.kirikira.tsuzuru.core.ImageHost
 import moe.kirikira.tsuzuru.core.MarkdownParser
 import moe.kirikira.tsuzuru.core.Words
@@ -54,26 +55,38 @@ class Panels(private val act: MainActivity) {
     private fun info(e: Editor) {
         val f = e.frontMatter()
         val s = Sheet(host, "文章信息")
-        val cat = s.input("分类", "未分类", f["category"].orEmpty())
+        val catKey = f.key(FrontMatter.CATEGORY)
+        val dateKey = f.key(FrontMatter.DATE)
+        val exKey = f.key(FrontMatter.EXCERPT)
+        fun split(t: CharSequence) = t.split(',', '，', '、').map { it.trim() }.filter { it.isNotEmpty() }
+        val cat = s.input("分类", "可以不填", f.categories.joinToString("，"))
         val tags = s.input("标签", "用逗号隔开", f.list("tags").joinToString("，"))
-        val date = s.input("日期（UTC）", "2027-01-01T08:00:00Z", f["date"].orEmpty())
-        val ex = s.input("摘要", "留空则由网站自动截取", f["excerpt"].orEmpty(), lines = 2)
+        val date = s.input("日期", "2027-01-01", f[dateKey].orEmpty())
+        val ex = s.input("摘要", "可以不填", f[exKey].orEmpty(), lines = 2)
         s.body.addView(View(act), lp(MATCH_PARENT, dp(8)))
-        var draft = f["draft"] == "true"
-        s.toggle("草稿", "网站不会发布草稿", draft) { draft = it }
+        val wasDraft = f["draft"] == "true"
+        var draft = wasDraft
+        s.toggle("草稿", "在文章里标上 draft，多数网站生成器会跳过它", draft) { draft = it }
         s.buttons(button(act, "取消", p) { s.close() }, button(act, "完成", p, true) {
             val d = date.text.toString().trim()
-            if (d.isNotEmpty() && Export.date(d) == null) {
+            if (d.isNotEmpty() && d != f[dateKey] && Export.date(d) == null) {
                 host.toast("日期要写成 2027-01-01 或 2027-01-01T08:00:00Z")
                 return@button
             }
             e.meta {
-                it["category"] = cat.text.toString().trim().ifEmpty { "未分类" }
-                it.setList("tags", tags.text.split(',', '，', '、').map { t -> t.trim() }.filter { t -> t.isNotEmpty() })
-                if (d.isNotEmpty()) it.setRaw("date", d)
+                // Only what was changed here is written, in the article's own terms.
+                val c = split(cat.text)
+                if (c != split(f.categories.joinToString(","))) when {
+                    c.isEmpty() -> it[catKey] = null
+                    catKey == "categories" -> it.setList(catKey, c)
+                    else -> it[catKey] = cat.text.toString().trim()
+                }
+                val t = split(tags.text)
+                if (t != split(f.list("tags").joinToString(","))) if (t.isEmpty()) it["tags"] = null else it.setList("tags", t)
+                if (d != f[dateKey].orEmpty()) if (d.isEmpty()) it[dateKey] = null else it.setRaw(dateKey, d)
                 val x = ex.text.toString().replace('\n', ' ').trim()
-                if (x.isNotEmpty() || f["excerpt"] != null) it["excerpt"] = x
-                it.setRaw("draft", draft.toString())
+                if (x != f[exKey].orEmpty().trim()) it[exKey] = x.ifEmpty { null }
+                if (draft != wasDraft) it.setRaw("draft", draft.toString())
             }
             s.close()
         })
@@ -215,9 +228,9 @@ class Panels(private val act: MainActivity) {
                 go(texts.getChildAt(1) as? TextView, make)
             }
         }
-        item(R.drawable.ic_md, "Markdown", "带 front matter，可以直接放进网站") { listOf(Export.markdown(act, now)) }
+        item(R.drawable.ic_md, "Markdown", "带 front matter，适合静态网站") { listOf(Export.markdown(act, now)) }
         if (left.isNotEmpty()) item(R.drawable.ic_zip, "Markdown 和图片", "压缩包，没上传的图片放在 images 文件夹") { listOf(Export.bundle(act, now)) }
-        item(R.drawable.ic_longimg, "长图", if (p.dark) "深色，和现在看到的一样" else "和网站文章一样的排版") { Export.picture(act, now, p.dark) }
+        item(R.drawable.ic_longimg, "长图", if (p.dark) "深色，和现在看到的一样" else "默认样式的排版") { Export.picture(act, now, p.dark) }
         item(R.drawable.ic_pdf, "PDF", "A4，文字可以选中和搜索") { listOf(Export.pdf(act, now)) }
         s.open()
     }
@@ -314,21 +327,21 @@ class Panels(private val act: MainActivity) {
                         else -> "https://" + it.removePrefix("http://").trimEnd('/')
                     }
                 }
-                bind("存储桶", "blog", Prefs.s3Bucket) { Prefs.s3Bucket = it }
+                bind("存储桶", "images", Prefs.s3Bucket) { Prefs.s3Bucket = it }
                 bind("区域", "R2 填 auto", Prefs.s3Region) { Prefs.s3Region = it }
                 bind("Access Key ID", "", Secrets["s3Key"], true) { Secrets["s3Key"] = it }
                 bind("Secret Access Key", "", Secrets["s3Secret"], true) { Secrets["s3Secret"] = it }
-                bind("图片的公开地址", "https://media.kirikira.moe", Prefs.s3Public) { Prefs.s3Public = if (it.isEmpty() || it.startsWith("http")) it.trimEnd('/') else "https://" + it.trimEnd('/') }
+                bind("图片的公开地址", "https://img.example.com", Prefs.s3Public) { Prefs.s3Public = if (it.isEmpty() || it.startsWith("http")) it.trimEnd('/') else "https://" + it.trimEnd('/') }
                 bind("路径", ImageHost.DEFAULT_PATH, Prefs.s3Path) { Prefs.s3Path = it }
             }
             2 -> {
-                s.note("SM.MS 的后继，网站后台用的也是它。在 s.ee 的 Tools 里生成 API Token。")
+                s.note("SM.MS 的后继。在 s.ee 的 Tools 里生成 API Token。")
                 bind("API Token", "", Secrets["see"], true) { Secrets["see"] = it }
             }
             3 -> bind("API Token", "", Secrets["smms"], true) { Secrets["smms"] = it }
             else -> s.note("图片会存在这台手机上，随时可以再设置图床，之前插入的图片会自动补传。")
         }
-        s.toggle("压缩图片", "转成 WebP，长边不超过 2400，和网站后台一致；拍摄地点也会一并去掉", Prefs.shrink) { Prefs.shrink = it }
+        s.toggle("压缩图片", "转成 WebP，长边不超过 2400；拍摄地点也会一并去掉", Prefs.shrink) { Prefs.shrink = it }
         s.toggle("只用 Wi-Fi 上传", null, Prefs.wifiOnly) { Prefs.wifiOnly = it }
         if (Prefs.host != 0) {
             val state = s.note("", p.textMuted)
@@ -396,7 +409,7 @@ class Panels(private val act: MainActivity) {
             Prefs.lineHeight = it
             changed = true
         }
-        s.note("字号 15、行距 1.85 和 kirikira.moe 一致。导出的长图始终用网站的排版。", p.faint)
+        s.note("默认是字号 15、行距 1.85。导出的长图始终用默认排版。", p.faint)
         val own = Fonts.custom(act).exists()
         s.action(R.drawable.ic_rich, if (own) "换一个正文字体" else "使用自己的正文字体", "选一个 TTF 或 OTF 文件") {
             s.close {
