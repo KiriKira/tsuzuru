@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import moe.kirikira.tsuzuru.ui.Library
 import moe.kirikira.tsuzuru.core.Kind
 import moe.kirikira.tsuzuru.core.Mark
 import moe.kirikira.tsuzuru.data.Export
@@ -703,11 +704,22 @@ class Shots : Instrumentation() {
             state(open)
         }
 
+        // Opened on the cover, then unfolded: the list has to come back from where the article pushed it.
+        ui { act.editor!!.id.let { act.leave(false); act.open(it, false) } }
+        state(closed)
+        ui { act.editor!!.id.let { act.leave(false); act.open(it) } }
+        rest(1200)
+        check("list waits aside under the article", true, ui { look(act.window.decorView, Library::class.java)!!.translationX < 0 })
+        state(open)
+        settled("after unfolding")
+        shot("77-unfolded-from-cover")
+
         // Galaxy Z Fold8, unfolded.
         sh("wm size 2448x1848")
         sh("wm density 420")
         rest(3500)
         say("  Fold8 inner: ${size()}")
+        moves()
         find<Pane>()!!.let { ui { it.scrollTo(0, 0) } }
         rest()
         // Whatever the emulator itself is complaining about goes away first.
@@ -796,6 +808,73 @@ class Shots : Instrumentation() {
         sh("wm density reset")
         sh("cmd device_state state reset")
         rest(1000)
+    }
+
+    private fun settled(at: String) {
+        check("everything in its place $at", "list 0, editor 0 at ${ui { act.host.editorLeft() }}, still", ui {
+            val l = look(act.window.decorView, Library::class.java)!!
+            val e = act.editor!!
+            val x = IntArray(2).also { e.getLocationInWindow(it) }[0]
+            "list ${(if (act.host.editorLeft() > 0) l.translationX else 0f).toInt()}, editor ${e.translationX.toInt()} at $x, ${if (act.host.moving) "moving" else "still"}"
+        })
+    }
+
+    /** Showing and hiding the list and changing the editor go from one layout to the next without a jump. */
+    private fun moves() {
+        fun toggle() = ui {
+            val out = ArrayList<View>()
+            act.editor!!.findViewsWithText(out, "文章列表", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+            out.first().performClick()
+        }
+        // Where the editor's edge is on each frame.
+        val edges = ArrayList<Float>()
+        val watch = android.view.ViewTreeObserver.OnPreDrawListener { act.editor?.let { edges += it.left + it.translationX }; true }
+        ui { act.window.decorView.viewTreeObserver.addOnPreDrawListener(watch) }
+        for (way in listOf("hiding", "showing")) {
+            ui { edges.clear() }
+            toggle()
+            rest(1500)
+            val all = ui { edges.toList() }
+            say("  $way: ${all.map { it.toInt() }.distinct().take(40)}")
+            val sorted = if (way == "hiding") all.sortedDescending() else all.sorted()
+            check("the edge glides while $way the list", true, all == sorted && all.distinct().size >= 4)
+            settled("after $way the list")
+        }
+        // Changed one's mind on the way, several times.
+        for (i in 0 until 5) {
+            toggle()
+            SystemClock.sleep(90)
+        }
+        rest(1500)
+        settled("after five quick taps")
+        toggle()
+        rest(1500)
+        settled("with the list back")
+        ui { act.window.decorView.viewTreeObserver.removeOnPreDrawListener(watch) }
+        // Slowed down enough to be looked at.
+        sh("settings put global animator_duration_scale 10")
+        rest(600)
+        fun midway(name: String, f: () -> Unit) {
+            f()
+            SystemClock.sleep(450)
+            shot("$name-a")
+            SystemClock.sleep(300)
+            shot("$name-b")
+            for (i in 0 until 40) if (ui { act.host.moving }) SystemClock.sleep(200)
+            rest(300)
+            settled("after $name")
+        }
+        midway("78-hide", ::toggle)
+        midway("78-show", ::toggle)
+        midway("79-split") { ui { act.editor!!.switch(2) } }
+        midway("79-source") { ui { act.editor!!.switch(1) } }
+        midway("79-split-again") { ui { act.editor!!.switch(2) } }
+        midway("79-writing") { ui { act.editor!!.switch(0) } }
+        // Closing and opening as far as the size of the window goes.
+        midway("79-fold") { sh("wm size 1248x1972") }
+        midway("79-unfold") { sh("wm size 2448x1848") }
+        sh("settings put global animator_duration_scale 1")
+        rest(1500)
     }
 
     /** A long article: how long opening, a keystroke and a fling take. */

@@ -42,7 +42,9 @@ docs/SYNC.md   云同步和发布的设计
 
 每次推送，GitHub Actions 会构建 APK，并在模拟器上跑一遍真实操作（`app/src/androidTest`），截图在 `device-shots` 里。
 
-第三方字体、图标和库见 [LICENSES.md](LICENSES.md)。
+## 许可证
+
+[GPL-3.0](LICENSE)。第三方字体、图标和库见 [LICENSES.md](LICENSES.md)。
 
 ## 发布
 

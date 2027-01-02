@@ -146,7 +146,8 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         front = md.substring(0, end)
         body = md.substring(end)
 
-        setBackgroundColor(p.page)
+        background = Spill(p.page)
+        clipChildren = false
         isClickable = true
         // Holds the focus while nothing is being written, so the system never hands it to the text.
         isFocusable = true
@@ -362,13 +363,16 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
     // ---- bars ----
 
     private fun topBar() = row(act) {
-        setBackgroundColor(p.page)
+        background = Spill(p.page)
+        clipChildren = false
         isClickable = true
         corner = icon(act, R.drawable.ic_back, "返回", p) {
             if (act.host.listWidth() == 0) act.leave() else if (mode == 2) {
+                act.host.begin()
                 Prefs.sidebar = true
                 switch(0)
             } else {
+                act.host.begin()
                 Prefs.sidebar = !Prefs.sidebar
                 act.host.place()
             }
@@ -441,6 +445,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         }
         return row(act) {
             background = Edge()
+            clipChildren = false
             isClickable = true
             setPadding(dp(6), dp(3), dp(6), dp(3))
             addView(HorizontalScrollView(act).apply {
@@ -454,11 +459,11 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
     }
 
     /** Toolbar surface: the page colour with a hairline on top. */
-    private inner class Edge : android.graphics.drawable.ColorDrawable(p.page) {
+    private inner class Edge : Spill(p.page) {
         private val line = android.graphics.Paint().apply { color = p.border }
         override fun draw(c: Canvas) {
             super.draw(c)
-            c.drawRect(0f, 0f, bounds.right.toFloat(), max(1f, act.d * .75f), line)
+            c.drawRect(0f, 0f, bounds.right + 4000f, max(1f, act.d * .75f), line)
         }
     }
 
@@ -483,7 +488,10 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
 
         init {
             setWillNotDraw(false)
+            isChildrenDrawingOrderEnabled = true
         }
+
+        override fun getChildDrawingOrder(n: Int, i: Int) = (0 until n).sortedBy { rank[getChildAt(it)] ?: 0 }[i]
 
         /** The first editor's share. The crease decides while the phone is half folded; typing gives the active one more. */
         private fun share(from: Int, room: Int): Float {
@@ -526,31 +534,32 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             val x = if (mode == 2 && side()) richPane.measuredWidth else 0
             val y = if (mode == 2 && !side()) richPane.bottom else 0
             if (sourcePane.visibility != GONE) sourcePane.layout(x, y, x + sourcePane.measuredWidth, y + sourcePane.measuredHeight)
+            for (s in shots) s.ghost.place(r - l, b - t)
         }
 
         override fun drawChild(c: Canvas, v: View, time: Long): Boolean {
             val n = c.save()
+            c.translate(v.translationX, v.translationY)
             c.clipRect(v.left, v.top, v.right, v.bottom)
+            c.translate(-v.translationX, -v.translationY)
             return super.drawChild(c, v, time).also { c.restoreToCount(n) }
         }
 
         override fun dispatchDraw(c: Canvas) {
-            if (mode == 2) {
-                paint.color = p.desk
-                c.drawRect(sourcePane.left.toFloat(), sourcePane.top.toFloat(), sourcePane.right.toFloat(), height.toFloat(), paint)
-            }
             super.dispatchDraw(c)
-            if (mode != 2) return
+            val parted = line
+            if (mode != 2 && parted == null) return
+            val across = if (parted != null) lineSide else side()
             paint.color = p.border
-            val e = edge.toFloat()
+            val e = parted ?: edge.toFloat()
             val t = act.d
-            if (side()) c.drawRect(e, 0f, e + t, height.toFloat(), paint) else c.drawRect(0f, e, width.toFloat(), e + t, paint)
+            if (across) c.drawRect(e, 0f, e + t, height.toFloat(), paint) else c.drawRect(-slip, e, width.toFloat(), e + t, paint)
             paint.color = p.faint
-            val cx = if (side()) e else width / 2f
-            val cy = if (side()) height / 2f else e
+            val cx = if (across) e else width / 2f
+            val cy = if (across) height / 2f else e
             val a = dp(14).toFloat()
             val k = dp(2).toFloat()
-            if (side()) c.drawRoundRect(cx - k, cy - a, cx + k, cy + a, k, k, paint) else c.drawRoundRect(cx - a, cy - k, cx + a, cy + k, k, k, paint)
+            if (across) c.drawRoundRect(cx - k, cy - a, cx + k, cy + a, k, k, paint) else c.drawRoundRect(cx - a, cy - k, cx + a, cy + k, k, k, paint)
         }
 
         override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
@@ -572,10 +581,150 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         }
     }
 
+    // ---- from one layout to the next ----
+
+    /** A pane as it was before the layout changed, in the coordinates of the window. */
+    private class Shot(val pane: Pane, val left: Float, val top: Float, val text: Float, val ghost: Ghost) {
+        /** The pane that takes its place, null when it leaves. */
+        var heir: Pane? = null
+    }
+
+    private var shots: List<Shot> = emptyList()
+    private val rank = HashMap<View, Int>()
+    private var wasMode = 0
+    private var wasSide = false
+    private var wasAt: Map<View, Float> = emptyMap()
+
+    /** How far this whole screen is from its place. What should stand still goes the other way. */
+    private var slip = 0f
+    private var line: Float? = null
+    private var lineSide = false
+
+    private fun shown() = listOf(richPane, sourcePane).filter { it.visibility == VISIBLE }
+
+    private fun pieces() = listOf(head, bar).flatMap { g -> (0 until (g as ViewGroup).childCount).map { g.getChildAt(it) } }
+
+    /** Where [v] is, or with [moved] false will be, from the left edge of the window. */
+    private fun x(v: View, moved: Boolean): Float {
+        var at = 0f
+        var n: View = v
+        while (true) {
+            at += n.left + if (moved) n.translationX else 0f
+            if (n === this) return at
+            n = n.parent as? View ?: return at
+        }
+    }
+
+    /** Remembers what is on screen, before anything changes. */
+    fun pose() {
+        val now = if (width == 0) emptyList() else shown().filter { it.width > 0 }.map {
+            val at = x(it, true)
+            Shot(it, at, it.top + it.translationY, at + it.edit.paddingLeft, Ghost(it, if (it === sourcePane && mode == 2) p.desk else p.page))
+        }
+        val at = pieces().associateWith { x(it, true) }
+        val across = side()
+        arrive()
+        wasMode = mode
+        wasSide = across
+        wasAt = at
+        shots = now
+        for (s in now) {
+            s.ghost.visibility = INVISIBLE
+            split.addView(s.ghost)
+        }
+    }
+
+    /** The new layout is there. Finds out what became of each pane. */
+    fun depart() {
+        val here = shown()
+        rank.clear()
+        for (v in here) rank[v] = if (v === sourcePane) 2 else 0
+        for (s in shots) {
+            s.heir = if (s.pane in here) s.pane else if (wasMode != 2 && mode != 2) here.first() else null
+            rank[s.ghost] = s.heir?.let { rank[it]!! + 1 } ?: 10
+            // One that leaves to the left or to the top must not cover what it makes room for.
+            s.ghost.spill = s.heir != null || s.pane === sourcePane
+            s.ghost.place(split.width, split.height)
+            s.ghost.visibility = VISIBLE
+        }
+        for (v in here) if (shots.none { it.heir === v }) rank[v] = 10
+        split.invalidate()
+    }
+
+    /** Everything at [k] of its way, with this screen still [off] from its place. */
+    fun travel(k: Float, off: Float) {
+        slip = off
+        translationX = off
+        count.translationX = -dp(12) - off
+        val across = side()
+        val zero = left + off
+        line = null
+        for (s in shots) {
+            val g = s.ghost
+            val v = s.heir
+            if (v != null) {
+                val text = x(v, false) + v.edit.paddingLeft
+                val move = s.text + (text - s.text) * k
+                // The text stays at its height when only the kind of editor changes.
+                val down = if (wasMode == mode) (v.top - s.top) * k else 0f
+                v.translationX = move - text - off
+                v.translationY = if (wasMode == mode) s.top + down - v.top else 0f
+                g.translationX = s.left + move - s.text - zero
+                g.translationY = s.top + down
+                g.alpha = max(0f, 1 - k * 1.6f)
+                continue
+            }
+            val first = s.pane === richPane
+            if (wasSide) {
+                g.translationX = s.left + (if (first) left - s.left - g.w else host.width - s.left) * k - zero
+                g.translationY = s.top
+            } else {
+                g.translationX = s.left - zero
+                g.translationY = s.top + (if (first) -s.top - g.h else height - s.top) * k
+            }
+            lineSide = wasSide
+            line = if (wasSide) g.translationX + (if (first) g.w else 0) else g.translationY + (if (first) g.h else 0)
+        }
+        for (v in shown()) {
+            if (shots.isEmpty() || shots.any { it.heir === v }) continue
+            val away = (if (v === richPane) -1 else 1) * (1 - k)
+            v.translationX = (if (across) v.width * away else 0f) - off
+            v.translationY = if (across) 0f else v.height * away
+            lineSide = across
+            line = if (across) v.left + v.translationX + (if (v === richPane) v.width else 0) else v.top + v.translationY + (if (v === richPane) v.height else 0)
+        }
+        if (mode == 2 && line == null) {
+            lineSide = across
+            line = if (across) sourcePane.left + sourcePane.translationX else richPane.bottom + richPane.translationY
+        }
+        for ((v, from) in wasAt) v.translationX = (from - x(v, false)) * (1 - k) - off
+        split.invalidate()
+    }
+
+    /** Takes its place at once. */
+    fun arrive() {
+        slip = 0f
+        translationX = 0f
+        count.translationX = -dp(12).toFloat()
+        for (s in shots) split.removeView(s.ghost)
+        shots = emptyList()
+        rank.clear()
+        line = null
+        for (v in listOf(richPane, sourcePane)) {
+            v.translationX = 0f
+            v.translationY = 0f
+        }
+        for (v in wasAt.keys) v.translationX = 0f
+        wasAt = emptyMap()
+        split.invalidate()
+    }
+
     private fun arrange() {
         for (v in listOf(richPane, sourcePane)) if (v.parent == null) split.addView(v)
         richPane.visibility = if (mode == 1) GONE else VISIBLE
         sourcePane.visibility = if (mode == 0) GONE else VISIBLE
+        richPane.setBackgroundColor(p.page)
+        sourcePane.setBackgroundColor(if (mode == 2) p.desk else p.page)
         // The text runs on beneath the word count, so it sits on a scrap of the same paper.
         count.background = rounded((if (mode == 2) p.desk else p.page) and 0xFFFFFF or (0xEB shl 24), dp(10).toFloat())
         val first = if (mode == 1) sourcePane else richPane
@@ -610,7 +759,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         }
         bar.translationY = -low.toFloat()
         count.translationY = -low - dp(10).toFloat()
-        count.translationX = -dp(12).toFloat()
+        count.translationX = -dp(12) - slip
         count.visibility = if (keys || find != null) GONE else VISIBLE
         find?.translationY = 0f
         // Unfolded and typing, little height is left: the top bar makes room and comes back on scrolling up.
@@ -930,6 +1079,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         val own = if (typing) active.selectionEnd else pane.anchor().first
         val at = if (active === source) own else toSource(own)
         val y = from.screenY(own)?.plus(from.top) ?: 0f
+        act.host.begin()
         mode = to
         switching = true
         act.host.place()
@@ -950,9 +1100,6 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
             covers()
             thread.update()
         }
-        val fresh = if (to == 2) if (next === rich) sourcePane else richPane else pane
-        fresh.alpha = 0f
-        fresh.animate().alpha(1f).setDuration(170).setInterpolator(EASE).start()
         Store.place(id, at, at, mode)
         lights()
     }

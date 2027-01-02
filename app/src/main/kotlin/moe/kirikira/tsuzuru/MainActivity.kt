@@ -16,6 +16,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
 import android.view.WindowInsetsController
@@ -56,6 +57,7 @@ class MainActivity : Activity() {
         override var fold: Fold? = null
             set(v) {
                 if (field == v) return
+                begin()
                 field = v
                 place()
                 editor?.reshape()
@@ -75,6 +77,7 @@ class MainActivity : Activity() {
             fun put(v: View, left: Int, width: Int) {
                 val lp = v.layoutParams as? LayoutParams ?: return
                 if (lp.leftMargin == left && lp.width == width) return
+                if (!waiting) finish()
                 lp.leftMargin = left
                 lp.width = width
                 v.layoutParams = lp
@@ -83,6 +86,105 @@ class MainActivity : Activity() {
             editor?.let { put(it, editorLeft(), MATCH_PARENT) }
             put(nothing, w, MATCH_PARENT)
             nothing.visibility = if (w > 0) View.VISIBLE else View.GONE
+            if (!waiting && run == null) {
+                library.animate().cancel()
+                library.translationX = rest()
+            }
+        }
+
+        // ---- from one layout to the next ----
+
+        /** Where the list waits: in its place when it can be seen, a little aside when an article covers it. */
+        private fun rest() = if (editor == null || editorLeft() > 0) 0f else -width * .08f
+
+        private var waiting = false
+        private var run: ValueAnimator? = null
+        private var old: Ghost? = null
+
+        /** True from [begin] until everything has arrived. */
+        val moving get() = waiting || run != null
+
+        /**
+         * Call before anything that moves the list or the editors. The layout itself changes at once and
+         * only once; what was on screen is remembered here, and the next frame sets out from there.
+         */
+        fun begin() {
+            if (waiting) return
+            if (!isLaidOut || !isAttachedToWindow || !ValueAnimator.areAnimatorsEnabled()) return finish()
+            val e = editor
+            val edge = e?.let { it.left + it.translationX } ?: 0f
+            val from = library.translationX
+            val seen = e == null || edge > 0
+            val lw = library.width
+            val empty = nothing.visibility == View.VISIBLE
+            e?.animate()?.cancel()
+            e?.alpha = 1f
+            library.animate().cancel()
+            e?.pose()
+            val look = if (seen && lw > 0) Ghost(library, palette.desk) else null
+            val r = run
+            clear()
+            r?.cancel()
+            waiting = true
+            viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    this@Root.viewTreeObserver.removeOnPreDrawListener(this)
+                    if (waiting) start(e, edge, from, look.takeIf { lw != library.width }, empty)
+                    return true
+                }
+            })
+            invalidate()
+        }
+
+        private fun start(e: Editor?, edge: Float, from: Float, look: Ghost?, empty: Boolean) {
+            waiting = false
+            if (e !== editor) return finish()
+            if (look != null) {
+                old = look
+                // Above the list, below everything else. It measures nothing, so no layout is needed for it.
+                overlay(look)
+            }
+            e?.depart()
+            fun at(k: Float) {
+                library.translationX = from + (rest() - from) * k
+                look?.alpha = max(0f, 1 - k * 1.6f)
+                if (e != null) e.travel(k, (edge - e.left) * (1 - k))
+                else if (!empty && nothing.visibility == View.VISIBLE) nothing.translationX = nothing.width * (1 - k)
+            }
+            at(0f)
+            run = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 340
+                interpolator = EASE
+                addUpdateListener { at(it.animatedValue as Float) }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(a: android.animation.Animator) {
+                        if (run === a) finish()
+                    }
+                })
+                start()
+            }
+        }
+
+        private fun overlay(g: Ghost) {
+            library.overlay.add(g)
+            g.place(max(width, library.width), height)
+        }
+
+        private fun clear() {
+            run = null
+            old?.let { library.overlay.remove(it) }
+            old = null
+            nothing.translationX = 0f
+        }
+
+        /** Everything takes its place at once. */
+        fun finish() {
+            waiting = false
+            val r = run
+            clear()
+            r?.cancel()
+            editor?.arrive()
+            library.translationX = rest()
         }
 
         fun furnish() {
@@ -101,6 +203,8 @@ class MainActivity : Activity() {
         }
 
         init {
+            // While the list comes and goes, the editor reaches past its own edges.
+            clipChildren = false
             setOnApplyWindowInsetsListener { _, w ->
                 if (!animating) take(w)
                 w
@@ -214,6 +318,7 @@ class MainActivity : Activity() {
 
     /** Builds everything again in the new colours, sizes or shape, keeping what is open. */
     fun rebuild() {
+        host.finish()
         val open = editor?.id
         val kept = editor?.keep()
         editor?.close()
@@ -240,6 +345,7 @@ class MainActivity : Activity() {
         shown = Configuration(c)
         // Folding, turning or resizing only moves things; whatever is open stays as it is.
         if (night || what and (ActivityInfo.CONFIG_DENSITY or ActivityInfo.CONFIG_FONT_SCALE or ActivityInfo.CONFIG_LOCALE or ActivityInfo.CONFIG_LAYOUT_DIRECTION) != 0) rebuild() else {
+            host.begin()
             host.place()
             editor?.reshape()
             host.spread()
@@ -279,6 +385,8 @@ class MainActivity : Activity() {
 
     fun open(id: String, animate: Boolean = true) {
         if (editor != null) leave(false)
+        if (host.moving) host.finish()
+        val from = library.translationX
         val info = Store.get(id) ?: return
         val e = Editor(this, host, info)
         editor = e
@@ -297,6 +405,7 @@ class MainActivity : Activity() {
         e.translationX = host.width * .22f
         e.alpha = 0f
         e.animate().translationX(0f).alpha(1f).setDuration(280).setInterpolator(EASE).withLayer().start()
+        library.translationX = from
         library.animate().translationX(-host.width * .08f).setDuration(280).setInterpolator(EASE).start()
     }
 
@@ -304,17 +413,20 @@ class MainActivity : Activity() {
 
     fun leave(animate: Boolean = true) {
         val e = editor ?: return
+        if (host.moving) host.finish()
         editor = null
         Prefs.last = ""
         host.hideKeyboard()
         e.close()
         if (e.isBlank()) Store.purge(e.id)
         library.current = null
-        library.animate().translationX(0f).setDuration(240).setInterpolator(EASE).start()
         if (!animate) {
+            library.animate().cancel()
+            library.translationX = 0f
             host.pop(e)
             return
         }
+        library.animate().translationX(0f).setDuration(240).setInterpolator(EASE).start()
         host.layers -= e
         handleBack()
         e.animate().translationX(host.width * .3f).alpha(0f).setDuration(220).setInterpolator(EASE).withLayer().withEndAction { host.removeView(e) }.start()
@@ -410,6 +522,7 @@ class MainActivity : Activity() {
     private fun progress(f: Float) {
         val l = host.layers.lastOrNull() ?: return
         if (l !is Editor) return l.backProgress(f)
+        if (host.moving) host.finish()
         if (f < 0) l.animate().translationX(0f).setDuration(180).setInterpolator(EASE).start()
         else l.translationX = f * host.width * .16f
     }
