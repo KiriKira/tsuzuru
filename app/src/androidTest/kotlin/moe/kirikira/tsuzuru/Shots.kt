@@ -828,8 +828,8 @@ class Shots : Instrumentation() {
         }
         // Where the editor's edge is on each frame.
         val edges = ArrayList<Float>()
-        val watch = android.view.ViewTreeObserver.OnPreDrawListener { act.editor?.let { edges += it.left + it.translationX }; true }
-        ui { act.window.decorView.viewTreeObserver.addOnPreDrawListener(watch) }
+        val watch = android.view.ViewTreeObserver.OnDrawListener { act.editor?.let { edges += it.left + it.translationX } }
+        ui { act.window.decorView.viewTreeObserver.addOnDrawListener(watch) }
         for (way in listOf("hiding", "showing")) {
             ui { edges.clear() }
             toggle()
@@ -850,7 +850,7 @@ class Shots : Instrumentation() {
         toggle()
         rest(1500)
         settled("with the list back")
-        ui { act.window.decorView.viewTreeObserver.removeOnPreDrawListener(watch) }
+        ui { act.window.decorView.viewTreeObserver.removeOnDrawListener(watch) }
         // Slowed down enough to be looked at.
         sh("settings put global animator_duration_scale 10")
         rest(600)

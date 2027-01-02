@@ -546,6 +546,8 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         }
 
         override fun dispatchDraw(c: Canvas) {
+            // What leaves or arrives on the left does so behind the list, not over it.
+            c.clipRect(0f, 0f, width + abs(slip), height.toFloat())
             super.dispatchDraw(c)
             val parted = line
             if (mode != 2 && parted == null) return
@@ -659,6 +661,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         val across = side()
         val zero = left + off
         line = null
+        if (wasMode == 2 && mode != 2) thread.alpha = k
         for (s in shots) {
             val g = s.ghost
             val v = s.heir
@@ -710,6 +713,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         shots = emptyList()
         rank.clear()
         line = null
+        thread.alpha = 1f
         for (v in listOf(richPane, sourcePane)) {
             v.translationX = 0f
             v.translationY = 0f
@@ -1073,11 +1077,13 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         commit()
         val typing = active.hasFocus()
         val naming = title.hasFocus()
-        val from = pane
+        // Of two editors the one that stays is the one to keep still, unless the other is being written in.
+        val seen = if (mode == 2 && !typing) (if (to == 1) source else rich) else active
+        val from = if (seen === rich) richPane else sourcePane
         val top = from.scrollY == 0
         // What the eye is on: the caret while typing, otherwise the top of the page.
-        val own = if (typing) active.selectionEnd else pane.anchor().first
-        val at = if (active === source) own else toSource(own)
+        val own = if (typing) active.selectionEnd else from.anchor().first
+        val at = if (seen === source) own else toSource(own)
         val y = from.screenY(own)?.plus(from.top) ?: 0f
         act.host.begin()
         mode = to
