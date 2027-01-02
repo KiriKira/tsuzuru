@@ -874,7 +874,26 @@ class Shots : Instrumentation() {
         midway("79-fold") { sh("wm size 1248x1972") }
         midway("79-unfold") { sh("wm size 2448x1848") }
         sh("settings put global animator_duration_scale 1")
-        rest(1500)
+        // The line that tells how far along one is shows on scrolling only.
+        fun line() = ui { act.editor!!.getChildAt(1).let { if (it.width > 20 * act.resources.displayMetrics.density) "not the line" else "${it.alpha}" } }
+        rest(3500)
+        check("no line in the margin of a long article", "0.0", line())
+        val long = ui { act.editor!!.id }
+        open(Store.newArticle("只有标题", ""))
+        sh("wm size 1248x1972")
+        rest(3000)
+        check("no line in an empty article, folded", "0.0", line())
+        sh("wm size 2448x1848")
+        rest(3000)
+        check("no line in an empty article, unfolded", "0.0", line())
+        for (i in 0 until 2) {
+            toggle()
+            rest(2500)
+            check("no line in an empty article, list toggled ${i + 1}", "0.0", line())
+            if (i == 0) shot("79-empty")
+        }
+        ui { act.open(long, false) }
+        rest(1000)
     }
 
     /** A long article: how long opening, a keystroke and a fling take. */

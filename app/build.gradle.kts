@@ -4,7 +4,7 @@ plugins {
 }
 
 /** The next release. Publishing builds exactly this; anything else is a preview of it. */
-val version = "0.1.1"
+val version = "0.1.2"
 val ci = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
 
 android {

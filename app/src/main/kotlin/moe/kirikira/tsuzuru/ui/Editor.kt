@@ -661,7 +661,8 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         val across = side()
         val zero = left + off
         line = null
-        if (wasMode == 2 && mode != 2) thread.alpha = k
+        // Its alpha is its own: it shows itself on scrolling and goes away again.
+        if (wasMode == 2 && mode != 2) thread.transitionAlpha = k
         for (s in shots) {
             val g = s.ghost
             val v = s.heir
@@ -713,7 +714,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         shots = emptyList()
         rank.clear()
         line = null
-        thread.alpha = 1f
+        thread.transitionAlpha = 1f
         for (v in listOf(richPane, sourcePane)) {
             v.translationX = 0f
             v.translationY = 0f
@@ -1449,7 +1450,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
                 animate().cancel()
                 alpha = 1f
                 postDelayed(hide, 1400)
-            }
+            } else if (alpha > 0f) hide.run()
             invalidate()
         }
 
