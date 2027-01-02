@@ -14,8 +14,11 @@ adb install -r app/build/outputs/apk/androidTest/bench/app-bench-androidTest.apk
 adb shell cmd package compile -m speed -f moe.kirikira.tsuzuru
 # This also takes away the dialog if the launcher was reported as hanging before that.
 adb shell am force-stop com.google.android.apps.nexuslauncher
+# Android reads patterns more strictly than desktop Java does, so each one in the code is tried out there.
+grep -rhoE 'Regex\("([^"\\]|\\.)*"' app/src/main core/src/main | cut -c7- > patterns.txt
+adb push patterns.txt /data/local/tmp/patterns.txt
 adb logcat -c
-timeout 600 adb shell am instrument -w ${ONLY:+-e only $ONLY} moe.kirikira.tsuzuru.test/moe.kirikira.tsuzuru.Shots | tee shots/instrument.txt
+timeout 900 adb shell am instrument -w ${ONLY:+-e only $ONLY} moe.kirikira.tsuzuru.test/moe.kirikira.tsuzuru.Shots | tee shots/instrument.txt
 adb pull /sdcard/Android/data/moe.kirikira.tsuzuru/files/shots/. shots/ >/dev/null
 adb logcat -d -s AndroidRuntime:E shots:I tsuzuru:E > shots/logcat.txt
 cat shots/logcat.txt | tail -60

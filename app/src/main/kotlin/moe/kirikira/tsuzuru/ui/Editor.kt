@@ -47,7 +47,7 @@ import moe.kirikira.tsuzuru.edit.Pane
 import moe.kirikira.tsuzuru.edit.RichEdit
 import moe.kirikira.tsuzuru.edit.RichText
 import moe.kirikira.tsuzuru.edit.SourceEdit
-import java.time.LocalDateTime
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -1257,11 +1257,13 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
 
     private fun snippet(raw: String) {
         var t = raw.replace("\\n", "\n")
-        val now = LocalDateTime.now()
-        t = Regex("\\{([^{}|]+)}").replace(t) {
+        val now = ZonedDateTime.now()
+        // Android, unlike desktop Java, refuses a pattern with a bare closing brace.
+        t = Regex("\\{([^{}|]+)\\}").replace(t) {
             try {
                 now.format(DateTimeFormatter.ofPattern(it.groupValues[1], Locale.CHINA))
-            } catch (_: IllegalArgumentException) {
+            } catch (_: RuntimeException) {
+                // Not a pattern after all, or one that asks for something a moment does not have.
                 it.value
             }
         }

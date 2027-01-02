@@ -62,6 +62,7 @@ jobs:
         include:
           - { name: phone, profile: pixel_7, only: "" }
           - { name: foldable, profile: pixel_fold, only: fold }
+          - { name: buttons, profile: pixel_7, only: buttons }
     env:
       ONLY: ${{ matrix.only }}
     steps:

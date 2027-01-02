@@ -192,7 +192,12 @@ class Shots : Instrumentation() {
         }
         launch()
         rest(1500)
-        if (only == "fold") step("fold", ::fold) else {
+        if (only == "fold") step("fold", ::fold) else if (only == "buttons") {
+            step("patterns", ::patterns)
+            step("toolbar", ::toolbar)
+            step("sheets", ::sheets)
+            step("list", ::list)
+        } else {
             step("empty") { shot("00-empty") }
             step("returning", ::returning)
             // The real keyboard would answer the edits made here with some of its own.
@@ -808,6 +813,236 @@ class Shots : Instrumentation() {
         sh("wm density reset")
         sh("cmd device_state state reset")
         rest(1000)
+    }
+
+    /** Every pattern written in the code, as [.github/device.sh] found them. */
+    private fun patterns() {
+        val all = sh("cat /data/local/tmp/patterns.txt").lines().filter { it.length > 2 }.map { l ->
+            l.substring(1, l.length - 1).replace(Regex("(?<!\\\\)\\$[a-z]+"), "x")
+                .replace(Regex("\\\\(.)")) { m -> when (val c = m.groupValues[1]) { "n" -> "\n"; "t" -> "\t"; else -> c } }
+        }
+        say("  ${all.size} patterns; a bare closing brace: ${runCatching { Regex("\\{a}") }.exceptionOrNull()?.toString()?.lines()?.first()}")
+        check("patterns were found", true, all.size > 20)
+        check("Android takes every pattern", "", all.filter { runCatching { Regex(it) }.isFailure }.joinToString("\n"))
+    }
+
+    private fun called(v: View): String = v.contentDescription?.toString() ?: (v as? android.widget.TextView)?.text?.toString()
+        ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).map { called(g.getChildAt(it)) }.firstOrNull { it.isNotEmpty() } }.orEmpty()
+
+    private fun pressable(v: View, out: ArrayList<View> = ArrayList()): List<View> {
+        if (v.visibility != View.VISIBLE) return out
+        if (v.hasOnClickListeners()) out += v
+        if (v is ViewGroup) for (i in 0 until v.childCount) pressable(v.getChildAt(i), out)
+        return out
+    }
+
+    private fun sheet() = ui { act.host.layers.lastOrNull()?.takeIf { it !is moe.kirikira.tsuzuru.ui.Editor } }
+
+    private fun away() {
+        for (i in 0 until 6) {
+            val s = sheet() ?: return
+            ui { s.back() }
+            rest(320)
+        }
+        check("sheets close", null, sheet())
+    }
+
+    private var pressed = 0
+
+    /** Presses a button and keeps going if that throws, so one run finds all of them. */
+    private fun press(where: String, v: View): String {
+        val n = ui { called(v) }.ifEmpty { v.javaClass.simpleName }
+        Log.i("shots", "press $where / $n")
+        pressed++
+        try {
+            ui { v.performClick() }
+        } catch (t: Throwable) {
+            failed++
+            say("FAIL $where / $n\n" + Log.getStackTraceString(t).lines().take(8).joinToString("\n"))
+        }
+        return n
+    }
+
+    /** Other apps are not opened: whatever is asked of them comes back empty. */
+    private val outside = object : ActivityMonitor() {
+        override fun onStartActivity(i: Intent): ActivityResult? = if (i.component?.packageName == targetContext.packageName) null else ActivityResult(Activity.RESULT_CANCELED, null)
+    }
+
+    /** Every button of the toolbar, in an empty and a full article, in each kind of editor. */
+    private fun toolbar() {
+        addMonitor(outside)
+        fun tools() = ui {
+            val out = ArrayList<View>()
+            act.editor!!.findViewsWithText(out, "插入图片", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+            (out.first().parent as ViewGroup).let { g -> List(g.childCount) { g.getChildAt(it) } }
+        }
+        val full = "第一段文字，有 **粗体** 和 [链接](https://example.com)。\n\n- 一\n- 二\n\n> 引用\n\n```kotlin\nval a = 1\n```\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n最后一段。\n"
+        for ((name, text) in listOf("empty" to "", "full" to full)) for (way in listOf("writing", "markdown", "split, writing", "split, markdown")) {
+            open(Store.newArticle("按钮", text))
+            val mode = if (way == "writing") 0 else if (way == "markdown") 1 else 2
+            ui { act.editor!!.switch(mode) }
+            rest(500)
+            val edit: BaseEdit = if (way.endsWith("markdown")) find<moe.kirikira.tsuzuru.edit.SourceEdit>()!! else find<RichEdit>()!!
+            for (i in tools().indices) {
+                // At the end, and for every other one with a few characters selected.
+                ui {
+                    edit.requestFocus()
+                    val n = edit.length()
+                    if (i % 2 == 0 || n < 6) edit.setSelection((n - 1).coerceAtLeast(0)) else edit.setSelection(1, 4)
+                }
+                // Once for each thing the sheet offers, if one opens.
+                var k = 0
+                while (true) {
+                    val n = press("$name, $way", tools()[i])
+                    rest(120)
+                    val s = sheet() ?: break
+                    rest(300)
+                    val b = ui { pressable(s.view).filter { called(it).isNotEmpty() } }
+                    if (k < b.size) press("$name, $way / $n", b[k])
+                    rest(350)
+                    away()
+                    if (++k >= b.size) break
+                }
+            }
+            ui { act.editor!!.content() }
+            ui { repeat(40) { edit.onUndo!!(false) } }
+            ui { repeat(40) { edit.onUndo!!(true) } }
+            rest(200)
+            ui { act.leave(false) }
+        }
+        // What the ones with words on them write.
+        fun write(button: String, mode: Int): String {
+            open(Store.newArticle("快捷输入", ""))
+            ui { act.editor!!.switch(mode) }
+            rest(400)
+            val e: BaseEdit = if (mode == 1) find<moe.kirikira.tsuzuru.edit.SourceEdit>()!! else find<RichEdit>()!!
+            ui { e.requestFocus() }
+            press("writes", tools().first { ui { called(it) } == button })
+            rest(300)
+            if (button != "折叠") ui { e.text.insert(e.selectionEnd, "*".takeIf { mode == 1 } ?: "x") }
+            if (button == "折叠") shot("90-details-$mode")
+            return body().also { ui { act.leave(false) } }
+        }
+        for (mode in 0..1) {
+            val x = if (mode == 1) "*" else "x"
+            check("date, $mode", java.time.LocalDate.now().toString() + x, write("日期", mode))
+            check("time, $mode", true, write("时间", mode).matches(Regex("\\d\\d:\\d\\d.")))
+            check("brackets, $mode", "「$x」", write("「」", mode))
+            check("details, $mode", "<details>\n<summary></summary>", write("折叠", mode).lines().take(2).joinToString("\n"))
+        }
+        say("  pressed $pressed")
+    }
+
+    /** Opens a sheet and presses everything in it, and in the sheets that come after. */
+    private fun sweep(name: String, path: List<Int> = emptyList(), open: () -> Unit) {
+        var i = 0
+        while (true) {
+            away()
+            open()
+            rest(380)
+            for (p in path) {
+                val s = sheet() ?: return say("  $name: gone on the way")
+                ui { pressable(s.view)[p].performClick() }
+                rest(380)
+            }
+            val s = sheet() ?: return
+            val all = ui { pressable(s.view) }
+            if (i >= all.size) return away()
+            val n = press(name, all[i])
+            rest(380)
+            // Making files takes a while, and the sheet says when it is done.
+            if (name.endsWith("导出")) rest(1800)
+            val next = sheet()
+            if (next != null && next !== s && path.size < 2) sweep("$name / $n", path + i, open)
+            i++
+        }
+    }
+
+    private fun sheets() {
+        val md = Store.newArticle("每个按钮", "# 一\n\n文字 ABC 和中文ABC。\n\n![图](${photo(600, 400, -0x8899, -0x112233)})\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n$$\nx^2\n$$\n\n<div>原文</div>\n\n## 二\n\n结尾\n")
+        fun article() {
+            if (act.editor == null) open(md)
+            ui { act.editor!!.let { if (it.locked) it.keepLocked(false) } }
+        }
+        sweep("更多") {
+            article()
+            ui { act.editorMenu(act.editor!!) }
+        }
+        article()
+        // Each thing that opens when it is touched.
+        val kinds = find<RichEdit>()!!.let { e -> ui { e.rich.read(e.text).blocks.map { it.kind } } }
+        for (k in kinds.indices) if (kinds[k].isObject) {
+            sweep("${kinds[k]}") {
+                ui { act.leave(false) }
+                open(md)
+                val e = find<RichEdit>()!!
+                ui { e.rich.read(e.text).let { r -> e.onObject!!(r.blocks[k], r.starts[k]) } }
+            }
+        }
+        article()
+        ui { act.editor!!.openFind() }
+        rest(400)
+        val bar = find<moe.kirikira.tsuzuru.ui.FindBar>()!!
+        for (q in listOf("", "没有的词", "ABC", "A")) {
+            ui { bar.query.setText(q) }
+            for (b in ui { pressable(bar) }.filter { ui { called(it) } != "关闭" }) {
+                press("find '$q'", b)
+                rest(80)
+            }
+        }
+        for (b in ui { pressable(bar) }.filter { ui { called(it) } == "关闭" }) press("find", b)
+        rest(400)
+        // The bar at the top.
+        for (n in listOf("写作", "Markdown", "分屏", "撤销", "重做", "更多", "返回")) {
+            val out = ArrayList<View>()
+            ui { act.editor!!.findViewsWithText(out, n, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }
+            check("there is a button $n", true, out.isNotEmpty())
+            out.firstOrNull()?.let { press("top", it) }
+            rest(500)
+            away()
+        }
+        check("back leads to the list", null, ui { act.editor })
+        sweep("设置") { ui { act.settings() } }
+        ui {
+            Prefs.lock = false
+            Prefs.theme = 0
+            Prefs.fontSize = 15
+            Prefs.lineHeight = 185
+            Prefs.host = 0
+            Prefs.readFirst = false
+            Prefs.typewriter = false
+            act.rebuild()
+        }
+        rest(800)
+        say("  pressed $pressed")
+    }
+
+    private fun list() {
+        open(Store.newArticle("列表里的文章", "文字"))
+        ui { act.leave(false) }
+        rest(600)
+        fun library() = find<Library>()!!
+        fun rows(v: View, out: ArrayList<View> = ArrayList()): List<View> {
+            if (v is android.widget.AbsListView) for (i in 0 until v.childCount) out += v.getChildAt(i)
+            else if (v is ViewGroup) for (i in 0 until v.childCount) rows(v.getChildAt(i), out)
+            return out
+        }
+        sweep("长按文章") {
+            if (ui { rows(library()).none { it.hasOnLongClickListeners() } }) open(Store.newArticle("又一篇", "文字"))
+            ui { act.editor?.let { act.leave(false) } }
+            rest(400)
+            ui { rows(library()).first { it.hasOnLongClickListeners() }.performLongClick() }
+        }
+        val n = ui { pressable(library()).size }
+        for (i in 0 until n) {
+            val v = ui { pressable(library()).getOrNull(i) } ?: break
+            press("list", v)
+            rest(500)
+            away()
+            ui { act.editor?.let { act.leave(false) } }
+            rest(400)
+        }
+        say("  pressed $pressed")
     }
 
     private fun settled(at: String) {
