@@ -872,9 +872,9 @@ class Shots : Instrumentation() {
     private fun toolbar() {
         addMonitor(outside)
         fun tools() = ui {
-            val out = ArrayList<View>()
-            act.editor!!.findViewsWithText(out, "插入图片", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
-            (out.first().parent as ViewGroup).let { g -> List(g.childCount) { g.getChildAt(it) } }
+            // The bar hides with the keyboard, which an emulator may not show; its buttons work all the same.
+            fun seek(v: View): View? = if (v.contentDescription == "插入图片") v else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { seek(g.getChildAt(it)) } }
+            (seek(act.editor!!)!!.parent as ViewGroup).let { g -> List(g.childCount) { g.getChildAt(it) } }
         }
         val full = "第一段文字，有 **粗体** 和 [链接](https://example.com)。\n\n- 一\n- 二\n\n> 引用\n\n```kotlin\nval a = 1\n```\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n最后一段。\n"
         for ((name, text) in listOf("empty" to "", "full" to full)) for (way in listOf("writing", "markdown", "split, writing", "split, markdown")) {
@@ -1028,14 +1028,15 @@ class Shots : Instrumentation() {
             return out
         }
         sweep("长按文章") {
-            if (ui { rows(library()).none { it.hasOnLongClickListeners() } }) open(Store.newArticle("又一篇", "文字"))
+            val l = library()
+            if (ui { rows(l).none { it.hasOnLongClickListeners() } }) open(Store.newArticle("又一篇", "文字"))
             ui { act.editor?.let { act.leave(false) } }
             rest(400)
-            ui { rows(library()).first { it.hasOnLongClickListeners() }.performLongClick() }
+            ui { rows(l).first { it.hasOnLongClickListeners() }.performLongClick() }
         }
-        val n = ui { pressable(library()).size }
+        val n = library().let { l -> ui { pressable(l).size } }
         for (i in 0 until n) {
-            val v = ui { pressable(library()).getOrNull(i) } ?: break
+            val v = library().let { l -> ui { pressable(l).getOrNull(i) } } ?: break
             press("list", v)
             rest(500)
             away()
