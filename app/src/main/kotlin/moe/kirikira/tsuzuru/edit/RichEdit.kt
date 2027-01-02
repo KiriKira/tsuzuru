@@ -1,5 +1,7 @@
 package moe.kirikira.tsuzuru.edit
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -8,6 +10,7 @@ import android.graphics.Canvas
 import android.os.SystemClock
 import android.text.Editable
 import android.text.Layout
+import android.text.Spannable
 import android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
 import android.text.style.CharacterStyle
 import android.util.TypedValue
@@ -19,6 +22,7 @@ import moe.kirikira.tsuzuru.core.Mark
 import moe.kirikira.tsuzuru.core.MarkdownWriter
 import moe.kirikira.tsuzuru.core.OBJ
 import moe.kirikira.tsuzuru.data.Images
+import moe.kirikira.tsuzuru.ui.EASE
 import moe.kirikira.tsuzuru.ui.Fonts
 import moe.kirikira.tsuzuru.ui.RichStyle
 import kotlin.math.abs
@@ -61,10 +65,11 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
     fun apply(style: RichStyle) {
         val blocks = rich.read(text).blocks
         val caret = selectionEnd
+        val open = rich.summaries(text).map { it.open }
         rich = RichText(style, frame, Images.screen)
         internally {
             look(style)
-            setText(rich.build(blocks.ifEmpty { listOf(Block(Kind.PARAGRAPH)) }))
+            setText(rich.build(blocks.ifEmpty { listOf(Block(Kind.PARAGRAPH)) }).also { reopen(it, open) })
             setSelection(caret.coerceIn(0, text.length))
         }
     }
@@ -81,6 +86,13 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
             frame.width = room
             post { refresh { true } }
         }
+    }
+
+    /** Opens and closes the folds of [t], in order, the way they were. */
+    private fun reopen(t: Spannable, open: List<Boolean>) {
+        var i = 0
+        rich.settle(t, strict = false) { s -> open.getOrNull(i++)?.let { s.open = it } }
+        rich.decorate(t, 0, t.length)
     }
 
     /** Measures and draws the chosen objects again. */
@@ -102,7 +114,10 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
         for (o in t.getSpans(0, t.length, ImageObject::class.java)) if (o.image.url == from) {
             val s = t.getSpanStart(o)
             val b = rich.spanAt(t, s) ?: continue
-            val n = ImageObject(rich.style, frame, o.image.copy(url = to), b.kind == Kind.IMAGE, Images.screen).also { it.margin = b.margin }
+            val n = ImageObject(rich.style, frame, o.image.copy(url = to), b.kind == Kind.IMAGE, Images.screen).also {
+                it.margin = b.margin
+                it.hidden = b.hidden
+            }
             t.removeSpan(o)
             t.setSpan(n, s, s + 1, SPAN_EXCLUSIVE_EXCLUSIVE)
             rich.touch(t, s, s)
@@ -132,10 +147,15 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
             if (p + q == old.size && p + q == blocks.size) return
             val from = if (p < old.size) now.starts[p] else if (p == 0) 0 else rich.blockEnd(t, now.starts[p - 1])
             val to = if (q > 0) now.starts[old.size - q] else t.length
+            // Folds stay as open as they were. One that was not there before shows itself, except when the article is just opening.
+            val before = rich.summaries(t).filter { t.getSpanStart(it) in from until to }
+            val fresh = old.isEmpty()
             val mid = rich.build(blocks.subList(p, blocks.size - q).ifEmpty { if (p + q == 0) listOf(Block(Kind.PARAGRAPH)) else emptyList() })
+            if (!fresh) rich.summaries(mid).let { now -> if (now.isNotEmpty()) reopen(mid, if (now.size == before.size) before.map { it.open } else now.map { true }) }
             if (from == 0 && to == t.length) setText(mid) else {
                 for (x in t.getSpans(from, to, CharacterStyle::class.java)) if (t.getSpanStart(x) >= from && t.getSpanEnd(x) <= to) t.removeSpan(x)
                 t.replace(from, to, mid)
+                rich.settle(t)
                 rich.decorate(t, from, from + mid.length)
             }
         }
@@ -146,8 +166,8 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
      * Upload rings go on top, not into the text: the system keeps drawn text and would not turn them.
      * They only turn, and only ask for frames, while something in sight is really being sent.
      */
-    override fun onDraw(c: Canvas) {
-        super.onDraw(c)
+    private fun page(c: Canvas, by: Float) {
+        paint(c, by)
         val l = layout ?: return
         if (Images.badges.isEmpty()) return
         val clip = c.clipBounds
@@ -157,6 +177,7 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
         val moving = ValueAnimator.areAnimatorsEnabled()
         var turning = false
         for (o in t.getSpans(from, to, ImageObject::class.java)) {
+            if (o.hidden) continue
             val state = Images.badges[o.image.url] ?: continue
             val at = t.getSpanStart(o)
             val sending = moving && state == Images.Upload.SENDING
@@ -193,6 +214,11 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
     override fun onSelectionChanged(s: Int, e: Int) {
         if (ready && !internal) pending = null
         super.onSelectionChanged(s, e)
+        if (ready && hides(e)) {
+            // Not right away: an edit that is going on passes through here as well.
+            removeCallbacks(peek)
+            post(peek)
+        }
     }
 
     override fun before(s: Editable, start: Int, count: Int, after: Int) {
@@ -203,7 +229,7 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
         val end = start + count
         val at = rich.spanAt(s, start)
         if (count > 0) {
-            val inCode = at?.isCode == true
+            val inCode = at?.isCode == true || at?.kind == Kind.SUMMARY
             setMarks(s, start, end, if (inCode) emptySet() else typing)
             if (pending != null && !composing) pending = null
         }
@@ -211,6 +237,7 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
         val head = s.lineStart(start)
         val wasStart = count == 1 && start == head
         rich.fix(s, start, end) { prev -> follow(prev, wasStart) }
+        orphans(s, start, end)
         if (count == 1 && before == 0 && s[start] == '\n') enter(s, start)
         separate(s, start)
         if (count == 1 && s.getOrNull(start) == ' ' && before == 0 && !composing) shortcut(s, start)
@@ -221,6 +248,18 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
         }
     }
 
+    /** Lines whose summary was just deleted are ordinary lines again. */
+    private fun orphans(s: Editable, from: Int, to: Int) {
+        val here = s.lineStart(min(from, s.length - 1))
+        for (i in intArrayOf(here, s.lineEnd(min(to, s.length - 1)))) {
+            val b = if (i < s.length) rich.spanAt(s, i) else null
+            if (b == null || !b.fold || b.kind == Kind.SUMMARY || (i > 0 && rich.spanAt(s, i - 1)?.fold == true)) continue
+            rich.settle(s)
+            rich.decorate(s, here, s.length)
+            return
+        }
+    }
+
     private fun codeData(s: Editable, i: Int) = rich.spanAt(s, rich.blockStart(s, i))?.data.orEmpty()
 
     /** The line that Enter opens. */
@@ -228,9 +267,10 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
         if (prev == null) return BlockSpan(rich.style, Kind.PARAGRAPH)
         return when {
             prev.isCode -> prev.with(cont = true)
+            prev.kind == Kind.SUMMARY -> BlockSpan(rich.style, Kind.PARAGRAPH, fold = true)
             prev.kind.isList -> prev.with(number = prev.number + 1, checked = false).also { it.origin = null }
             prev.kind == Kind.HEADING && wasStart -> prev.with()
-            else -> BlockSpan(rich.style, Kind.PARAGRAPH, quote = prev.quote, indent = prev.indent)
+            else -> BlockSpan(rich.style, Kind.PARAGRAPH, quote = prev.quote, indent = prev.indent, fold = prev.fold)
         }
     }
 
@@ -246,9 +286,15 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
         val b = rich.spanAt(s, ls) ?: return
         val next = at + 1
         val nextEmpty = s.getOrNull(next) == '\n'
+        val after = s.lineEnd(min(next, s.length - 1))
         when {
+            // Enter in a summary goes on to the empty line that waits below it.
+            b.kind == Kind.SUMMARY && nextEmpty && s.getOrNull(after) == '\n' && rich.spanAt(s, after)?.let { it.fold && it.kind == Kind.PARAGRAPH } == true -> {
+                s.delete(next, next + 1)
+                rich.fix(s, at, next) { follow(it, false) }
+            }
             // Enter on an empty item or quote leaves it.
-            ls == at && nextEmpty && (b.kind.isList || b.quote > 0 || b.indent > 0) && !b.isCode -> {
+            ls == at && nextEmpty && b.kind != Kind.SUMMARY && (b.kind.isList || b.quote > 0 || b.indent > 0 || (b.fold && s.lineEnd(next) == (rich.foldAt(s, at)?.last ?: -2) + 1)) && !b.isCode -> {
                 s.delete(at, at + 1)
                 rich.fix(s, at, at) { follow(it, false) }
                 setSpan(s, at, outward(b))
@@ -257,14 +303,14 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
             b.isCode && b.cont && ls == at && nextEmpty && rich.blockEnd(s, next) == s.lineEnd(next) -> {
                 s.delete(at, at + 1)
                 rich.fix(s, at, at) { follow(it, false) }
-                setSpan(s, at, BlockSpan(rich.style, Kind.PARAGRAPH, quote = b.quote))
+                setSpan(s, at, BlockSpan(rich.style, Kind.PARAGRAPH, quote = b.quote, fold = b.fold))
             }
-            b.kind == Kind.HEADING && ls == at && !nextEmpty -> setSpan(s, at, BlockSpan(rich.style, Kind.PARAGRAPH, quote = b.quote))
+            b.kind == Kind.HEADING && ls == at && !nextEmpty -> setSpan(s, at, BlockSpan(rich.style, Kind.PARAGRAPH, quote = b.quote, fold = b.fold))
             b.kind == Kind.PARAGRAPH && !b.cont && s.substring(ls, at).startsWith("```") -> {
                 val lang = s.substring(ls, at).trim('`', ' ')
                 s.delete(ls, at + 1)
                 rich.fix(s, ls, ls) { follow(it, false) }
-                setSpan(s, ls, BlockSpan(rich.style, Kind.CODE, quote = b.quote, data = lang))
+                setSpan(s, ls, BlockSpan(rich.style, Kind.CODE, quote = b.quote, data = lang, fold = b.fold))
             }
         }
         rich.renumber(s)
@@ -276,6 +322,7 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
         b.kind.isList -> b.with(kind = Kind.PARAGRAPH, checked = false)
         b.indent > 0 -> b.with(indent = b.indent - 1)
         b.quote > 0 -> b.with(quote = b.quote - 1)
+        b.fold && b.kind == Kind.PARAGRAPH -> b.with(fold = false)
         else -> b.with(kind = Kind.PARAGRAPH)
     }
 
@@ -287,7 +334,7 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
         val le = s.lineEnd(ls) - 1
         val o = s.getSpans(ls, le, ObjectSpan::class.java).firstOrNull()
         if (o == null) {
-            setSpan(s, ls, BlockSpan(rich.style, Kind.PARAGRAPH, quote = b.quote))
+            setSpan(s, ls, BlockSpan(rich.style, Kind.PARAGRAPH, quote = b.quote, fold = b.fold))
             return
         }
         val i = s.getSpanStart(o)
@@ -295,7 +342,7 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
         if (i > ls) s.insert(i, "\n")
         if (i + 1 >= le && i <= ls) return
         // The object's own span has to stay with the object.
-        val para = { BlockSpan(rich.style, Kind.PARAGRAPH, quote = b.quote) }
+        val para = { BlockSpan(rich.style, Kind.PARAGRAPH, quote = b.quote, fold = b.fold) }
         for (x in s.getSpans(ls, min(s.length, le + 3), BlockSpan::class.java)) if (x === b) s.removeSpan(x)
         val oi = s.getSpanStart(o)
         s.setSpan(b, oi, oi + 2, SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -332,9 +379,12 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
         val prev = if (i > 0) rich.spanAt(s, i - 1) else null
         val plain = b.kind == Kind.PARAGRAPH && b.quote == 0 && b.indent == 0
         when {
-            b.isCode -> if (rich.blockEnd(s, i) == i + 1) change(i) { setSpan(s, i, BlockSpan(rich.style, Kind.PARAGRAPH, quote = b.quote)) }
+            b.kind == Kind.SUMMARY -> unfold(i)
+            b.isCode -> if (rich.blockEnd(s, i) == i + 1) change(i) { setSpan(s, i, BlockSpan(rich.style, Kind.PARAGRAPH, quote = b.quote, fold = b.fold)) }
             !plain && !b.kind.isObject -> change(i) { setSpan(s, i, outward(b)) }
             prev == null -> Unit
+            // What is in the fold does not run into its summary, which could not hold it.
+            prev.kind == Kind.SUMMARY && s[i] != '\n' -> setSelection(i - 1)
             prev.kind.isObject -> change(i) {
                 if (s[i] == '\n' && !b.kind.isObject) s.delete(i, i + 1) else s.delete(s.lineStart(i - 1), i)
                 rich.fix(s, min(i, s.length), min(i, s.length)) { follow(it, false) }
@@ -343,6 +393,154 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
             else -> return false
         }
         return true
+    }
+
+    // ---- folds ----
+
+    private val peek = Runnable { reveal(selectionEnd) }
+
+    private fun hides(i: Int) = rich.spanAt(text, i.coerceIn(0, text.length - 1))?.hidden == true
+
+    /** Opens the fold that hides [i], so the caret is never somewhere that can't be seen. */
+    fun reveal(i: Int) {
+        if (hides(i)) rich.foldAt(text, i)?.let { set(it.first, true) }
+    }
+
+    private fun set(summary: Int, open: Boolean) {
+        val t = text
+        val r = rich.foldAt(t, summary) ?: return
+        internally {
+            rich.settle(t, r.first, r.last + 1) { it.open = open }
+            rich.decorate(t, r.first, min(r.last + 1, t.length - 1))
+            rich.spanAt(t, r.first)?.let { t.setSpan(it, r.first, t.lineEnd(r.first), SPAN_EXCLUSIVE_EXCLUSIVE) }
+        }
+        onCaret?.invoke()
+    }
+
+    /** What opens or closes right now: always laid out open, and shown up to [shown] of its height. */
+    private class Slide(val span: BlockSpan, val summary: Int, val opening: Boolean) {
+        var shown = if (opening) 0f else 1f
+        var run: ValueAnimator? = null
+    }
+
+    private var slide: Slide? = null
+
+    fun toggleFold(at: Int) {
+        land()
+        val r = rich.foldAt(text, at) ?: return
+        val b = rich.spanAt(text, r.first) ?: return
+        val opening = !b.open
+        val first = text.lineEnd(r.first)
+        // The caret can't stay in what is closing.
+        if (!opening && selectionEnd in first..r.last) setSelection(first - 1)
+        if (opening) set(r.first, true)
+        if (!ValueAnimator.areAnimatorsEnabled() || first > r.last || !isLaidOut) {
+            if (!opening) set(r.first, false)
+            return
+        }
+        val s = Slide(b, r.first, opening)
+        slide = s
+        b.turn = if (opening) 0f else 1f
+        s.run = ValueAnimator.ofFloat(if (opening) 0f else 1f, if (opening) 1f else 0f).apply {
+            duration = 260
+            interpolator = EASE
+            addUpdateListener {
+                s.shown = it.animatedValue as Float
+                b.turn = s.shown
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: Animator) {
+                    if (slide === s) land()
+                }
+            })
+            start()
+        }
+        invalidate()
+    }
+
+    /** Ends the movement where it was going. */
+    private fun land() {
+        val s = slide ?: return
+        slide = null
+        s.run?.cancel()
+        s.span.turn = -1f
+        val at = text.getSpanStart(s.span)
+        if (!s.opening && at >= 0) set(at, false)
+        invalidate()
+    }
+
+    /** While a fold moves, what comes after it is drawn apart, closer by what does not show yet. */
+    override fun onDraw(c: Canvas) {
+        val s = slide
+        val l = layout
+        val r = s?.let { x -> text.getSpanStart(x.span).takeIf { it >= 0 }?.let { rich.foldAt(text, it) } }
+        if (s == null || l == null || r == null) return page(c, 0f)
+        val a = (extendedPaddingTop + l.getLineBottom(l.getLineForOffset(text.lineEnd(r.first) - 1))).toFloat()
+        val z = (extendedPaddingTop + l.getLineBottom(l.getLineForOffset(r.last))).toFloat()
+        // Of a long one only as much moves as fits on the screen.
+        val cut = a + min(z - a, windowSpan / 2f) * s.shown
+        var n = c.save()
+        c.clipRect(0f, 0f, width.toFloat(), cut)
+        page(c, 0f)
+        c.restoreToCount(n)
+        n = c.save()
+        c.clipRect(0f, cut, width.toFloat(), height.toFloat())
+        page(c, cut - z)
+        c.restoreToCount(n)
+    }
+
+    /** Takes a fold apart: its summary and everything in it become ordinary lines. */
+    private fun unfold(at: Int) {
+        land()
+        val r = rich.foldAt(text, at) ?: return
+        set(r.first, true)
+        change(at) {
+            setSpan(text, r.first, BlockSpan(rich.style, Kind.PARAGRAPH))
+            rich.settle(text)
+            rich.decorate(text, r.first, r.last)
+        }
+    }
+
+    /**
+     * Puts a fold where the caret is and the caret in its summary. Selected lines go into it;
+     * otherwise there is an empty line to write on.
+     */
+    fun insertFold(blocks: List<Block>) {
+        land()
+        val a = min(selectionStart, selectionEnd)
+        val z = max(selectionStart, selectionEnd)
+        val lines = ArrayList<Pair<Int, BlockSpan>>()
+        if (z > a) eachLine { s, b -> lines += s to b }
+        if (lines.isNotEmpty() && lines.none { it.second.fold }) {
+            change(a) {
+                val t = text
+                val from = rich.blockStart(t, lines.first().first)
+                var end = rich.blockEnd(t, lines.last().first)
+                var s = from
+                while (s < end) {
+                    rich.spanAt(t, s)?.let { b -> setSpan(t, s, b.with(fold = true).also { it.origin = b.origin }) }
+                    s = t.lineEnd(s)
+                }
+                val head = rich.build(blocks.take(1), true)
+                t.insert(from, head)
+                end += head.length
+                if (end >= t.length) {
+                    t.append("\n")
+                    t.setSpan(BlockSpan(rich.style, Kind.PARAGRAPH), end, end + 1, SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                rich.settle(t)
+                rich.decorate(t, from, end)
+                setSelection(from + head.length - 1)
+            }
+            return
+        }
+        insert(if (blocks.size > 1) blocks else blocks + Block(Kind.PARAGRAPH, fold = true))
+        // Back from the line after the fold to its summary.
+        val at = text.lineStart(selectionEnd)
+        val r = (if (at > 0) rich.foldAt(text, at - 1) else null) ?: rich.foldAt(text, at) ?: return
+        set(r.first, true)
+        setSelection(text.lineEnd(r.first) - 1)
     }
 
     /** A structural edit by the program on the writer's behalf. */
@@ -392,7 +590,7 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
     fun toggle(mark: Mark) {
         val a = min(selectionStart, selectionEnd)
         val b = max(selectionStart, selectionEnd)
-        if (block()?.isCode == true) return
+        if (block()?.let { it.isCode || it.kind == Kind.SUMMARY } == true) return
         val now = marks()
         if (a == b) {
             pending = if (mark in now) now - mark else now + mark
@@ -417,6 +615,7 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
     }
 
     fun setLink(from: Int, to: Int, label: String, url: String) {
+        if (rich.spanAt(text, from)?.kind == Kind.SUMMARY) return
         onChanging?.invoke(false, true)
         internally {
             val t = text
@@ -452,10 +651,12 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
     /** Turns the selected lines into [kind], or back into paragraphs when they already are. */
     fun setKind(kind: Kind, level: Int = 0) {
         val lines = ArrayList<Pair<Int, BlockSpan>>()
-        eachLine { s, b -> if (!b.kind.isObject) lines += s to b }
+        eachLine { s, b -> if (!b.kind.isObject && b.kind != Kind.SUMMARY) lines += s to b }
         if (lines.isEmpty()) return
         val off = lines.all { it.second.kind == kind && it.second.level == level }
         val code = lines.any { it.second.isCode }
+        // Code is one block, which can't reach from inside a fold to outside of it.
+        if ((kind == Kind.CODE || code) && (lines.any { it.second.fold != lines[0].second.fold } || rich.foldAt(text, lines.first().first)?.first != rich.foldAt(text, lines.last().first)?.first)) return
         change(lines[0].first) {
             if (kind == Kind.CODE || code) {
                 val from = rich.blockStart(text, lines.first().first)
@@ -465,8 +666,9 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
                 var s = from
                 var first = true
                 val q = lines[0].second.quote
+                val f = lines[0].second.fold
                 while (s < to) {
-                    setSpan(text, s, if (off || kind != Kind.CODE) BlockSpan(rich.style, if (off) Kind.PARAGRAPH else kind, level, quote = q) else BlockSpan(rich.style, Kind.CODE, quote = q, cont = !first))
+                    setSpan(text, s, if (off || kind != Kind.CODE) BlockSpan(rich.style, if (off) Kind.PARAGRAPH else kind, level, quote = q, fold = f) else BlockSpan(rich.style, Kind.CODE, quote = q, cont = !first, fold = f))
                     first = false
                     s = text.lineEnd(s)
                 }
@@ -484,7 +686,7 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
 
     fun toggleQuote() {
         val lines = ArrayList<Pair<Int, BlockSpan>>()
-        eachLine { s, b -> if (!b.kind.isObject || b.kind == Kind.IMAGE) lines += s to b }
+        eachLine { s, b -> if ((!b.kind.isObject && b.kind != Kind.SUMMARY) || b.kind == Kind.IMAGE) lines += s to b }
         val off = lines.all { it.second.quote > 0 }
         change(lines.firstOrNull()?.first ?: return) {
             for ((s, b) in lines) setSpan(text, s, b.with(quote = if (off) 0 else max(1, b.quote)))
@@ -500,7 +702,7 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
             for ((s, b) in lines) {
                 // An item can be at most one level deeper than the one above it.
                 val above = if (s > 0) rich.spanAt(text, s - 1) else null
-                val most = if (above != null && above.kind.isList) above.indent + 1 else 0
+                val most = if (above != null && above.kind.isList && above.fold == b.fold) above.indent + 1 else 0
                 setSpan(text, s, b.with(indent = (b.indent + by).coerceIn(0, max(0, most)), number = 1))
             }
         }
@@ -511,22 +713,27 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
         onChanging?.invoke(false, true)
         internally {
             val t = text
-            val i = min(selectionEnd, t.length - 1).coerceAtLeast(0)
+            var i = min(selectionEnd, t.length - 1).coerceAtLeast(0)
+            // Folds are not put into each other.
+            val apart = blocks.any { it.kind == Kind.SUMMARY }
+            if (apart) rich.foldAt(t, i)?.let { i = it.last }
             val s = rich.blockStart(t, i)
             val e = rich.blockEnd(t, i)
             val b = rich.spanAt(t, s)
-            val empty = b != null && b.kind == Kind.PARAGRAPH && t.substring(s, e).isBlank()
+            val empty = b != null && b.kind == Kind.PARAGRAPH && t.substring(s, e).isBlank() && !(apart && b.fold)
             val quote = b?.quote ?: 0
-            val made = rich.build(blocks.map { if (quote > 0 && it.kind == Kind.IMAGE) it.copy(quote = quote) else it })
+            val fold = !apart && b?.fold == true
+            val made = rich.build(blocks.map { if (quote > 0 && it.kind == Kind.IMAGE) it.copy(quote = quote) else it }.map { if (fold) it.copy(fold = true) else it }, true)
             val from = if (empty) s else e
             if (empty) b?.let { t.removeSpan(it) }
             t.replace(from, e, made)
             var caret = from + made.length
-            if (blocks.last().kind.isObject && (caret >= t.length || rich.spanAt(t, caret)?.kind != Kind.PARAGRAPH)) {
+            if ((blocks.last().kind.isObject || apart) && (caret >= t.length || rich.spanAt(t, caret).let { it?.kind != Kind.PARAGRAPH || it.fold != fold })) {
                 t.insert(caret, "\n")
-                t.setSpan(BlockSpan(rich.style, Kind.PARAGRAPH, quote = quote), caret, caret + 1, SPAN_EXCLUSIVE_EXCLUSIVE)
-            } else if (!blocks.last().kind.isObject) caret--
+                t.setSpan(BlockSpan(rich.style, Kind.PARAGRAPH, quote = if (apart) 0 else quote, fold = fold), caret, caret + 1, SPAN_EXCLUSIVE_EXCLUSIVE)
+            } else if (!blocks.last().kind.isObject && !apart) caret--
             rich.fix(t, from, min(caret + 1, t.length)) { follow(it, false) }
+            rich.settle(t)
             rich.renumber(t)
             setSelection(caret.coerceAtMost(t.length))
         }
@@ -541,10 +748,12 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
             val t = text
             val s = t.lineStart(offset)
             val e = t.lineEnd(offset)
-            val made = rich.build(blocks)
-            rich.spanAt(t, s)?.let { t.removeSpan(it) }
+            val b = rich.spanAt(t, s)
+            val made = rich.build(blocks.map { if (b?.fold == true) it.copy(fold = true) else it })
+            b?.let { t.removeSpan(it) }
             t.replace(s, e, made)
             rich.fix(t, s, min(s + made.length, t.length)) { follow(it, false) }
+            rich.settle(t)
         }
         onEdited?.invoke()
     }
@@ -561,6 +770,8 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
         val b = rich.spanAt(text, s) ?: return -1
         val tx = x - compoundPaddingLeft
         if (b.kind == Kind.TASK) return if (tx < b.margin && tx > b.margin - rich.style.dp(40f)) s else -1
+        // While only reading, all of the line opens the fold.
+        if (b.kind == Kind.SUMMARY) return if (ty > l.getLineTop(line) + b.marginTop && (tx < b.margin || !isFocusable)) s else -1
         if (!b.kind.isObject || b.kind == Kind.RULE) return -1
         return if (ty > l.getLineTop(line) + b.marginTop && tx <= l.getLineRight(line)) s else -1
     }
@@ -589,7 +800,10 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
 
     private fun tap(s: Int) {
         val b = rich.spanAt(text, s) ?: return
-        if (b.kind == Kind.TASK) {
+        if (b.kind == Kind.SUMMARY) {
+            performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            toggleFold(s)
+        } else if (b.kind == Kind.TASK) {
             performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
             change(s) { setSpan(text, s, b.with(checked = !b.checked)) }
         } else {
@@ -607,6 +821,10 @@ class RichEdit(context: Context, style: RichStyle) : BaseEdit(context, style.pal
             android.R.id.paste, android.R.id.pasteAsPlainText -> {
                 val t = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() ?: return true
                 val b = block()
+                if (b?.kind == Kind.SUMMARY) {
+                    text.replace(min(selectionStart, selectionEnd), max(selectionStart, selectionEnd), t.trim().replace(Regex("\\s*\\n\\s*"), " "))
+                    return true
+                }
                 if (b?.isCode == true || id == android.R.id.pasteAsPlainText || (!t.contains('\n') && !SYNTAX.containsMatchIn(t))) {
                     text.replace(min(selectionStart, selectionEnd), max(selectionStart, selectionEnd), t)
                 } else onPaste?.invoke(t)

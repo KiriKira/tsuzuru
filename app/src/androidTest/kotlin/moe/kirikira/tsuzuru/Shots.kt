@@ -207,6 +207,7 @@ class Shots : Instrumentation() {
             step("typing", ::typing)
             step("composing", ::composing)
             step("structure", ::structure)
+            step("folds", ::folds)
             step("sourceTyping", ::sourceTyping)
             step("undo", ::undoing)
             step("fuzz", ::fuzz)
@@ -352,6 +353,95 @@ class Shots : Instrumentation() {
         check("paste it back", "标题\n\n> 引用\n>\n> 又\n\n```kotlin\nval a = 1\nval b\n```\n\n- [ ] 待办\n\n后", body())
         ui { act.leave(false) }
         rest()
+    }
+
+    private fun folds() {
+        val blank = moe.kirikira.tsuzuru.core.MarkdownParser.parse("<details>\n<summary></summary>\n\n</details>\n").blocks.map { it.copy(origin = null) }
+        open(Store.newArticle("折叠"))
+        val e = find<RichEdit>()!!
+        val k = ime(e)
+        k.type("前面\n")
+        ui { e.insertFold(blank) }
+        k.pinyin("biaoti", "标题 <1>")
+        k.type("\n内容一\n- a\nb\n\n内容二\n\n后面")
+        val whole = "前面\n\n<details>\n<summary>标题 &lt;1&gt;</summary>\n\n内容一\n\n- a\n- b\n\n内容二\n\n</details>\n\n后面"
+        check("writing in a fold", whole, body())
+        rest()
+        shot("30-fold-open")
+        val tall = ui { e.layout.height }
+        fun at(s: String) = e.text.indexOf(s)
+        ui { e.setSelection(at("内容一") + 1); e.toggleFold(at("标题")) }
+        rest(900)
+        check("closing takes the room away", true, ui { e.layout.height } < tall - 100)
+        check("the caret waits on the summary", at("标题") + 6, ui { e.selectionEnd })
+        check("closing changes nothing", whole, body())
+        shot("31-fold-closed")
+        ui { e.setSelection(at("内容二") + 1) }
+        rest(500)
+        check("the caret opens what hides it", tall, ui { e.layout.height })
+        // Halfway, slowed down.
+        sh("settings put global animator_duration_scale 10")
+        rest(500)
+        ui { e.toggleFold(at("标题")) }
+        SystemClock.sleep(300)
+        shot("32-fold-closing")
+        rest(3200)
+        ui { e.toggleFold(at("标题")) }
+        SystemClock.sleep(300)
+        shot("33-fold-opening")
+        rest(3200)
+        sh("settings put global animator_duration_scale 1")
+        rest(500)
+        check("open again", tall, ui { e.layout.height })
+        // Taken apart, and back.
+        ui { e.setSelection(at("标题")) }
+        k.del()
+        check("delete before the summary takes it apart", "前面\n\n标题 <1>\n\n内容一\n\n- a\n- b\n\n内容二\n\n后面", body())
+        ui { e.onUndo!!(false) }
+        check("undo puts it together", whole, body())
+        rest()
+        ui { e.setSelection(at("内容一")) }
+        k.del()
+        check("content stays out of the summary", whole, body())
+        // Without its summary the rest is ordinary text.
+        ui { e.text.delete(at("标题"), at("内容一") + 1) }
+        check("no summary, no fold", "前面\n\n容一\n\n- a\n- b\n\n内容二\n\n后面", body())
+        ui { e.onUndo!!(false) }
+        check("undo again", whole, body())
+        // Chosen lines go into a new one.
+        open(Store.newArticle("折叠二", "一\n\n二\n\n三\n"))
+        val x = find<RichEdit>()!!
+        ui { x.setSelection(x.text.indexOf("二"), x.text.indexOf("三") + 1); x.insertFold(blank) }
+        ime(x).type("题")
+        check("lines go into a fold", "一\n\n<details>\n<summary>题</summary>\n\n二\n\n三\n\n</details>", body())
+        // As found in an article: closed unless it says otherwise, and written back as it was.
+        val pic = photo(900, 500, 0xFF7FA7C4.toInt(), 0xFFF2C9A5.toInt())
+        val md = "开头\n\n<details markdown=\"1\"><summary>config.json</summary>\n\n```json\n{\n  \"port\": 8080\n}\n```\n</details>\n\n<details open>\n<summary>开着的</summary>\n\n> 引用 `code`\n\n```kotlin\nval a = 1\n```\n\n![图]($pic)\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n</details>\n\n结尾"
+        open(Store.newArticle("已有的折叠", md + "\n"))
+        rest(1000)
+        check("nothing rewritten", md, body())
+        shot("34-fold-found")
+        val y = find<RichEdit>()!!
+        check("closed and open", listOf(false, true), ui { y.rich.summaries(y.text).map { it.open } })
+        // With a finger on the arrow.
+        ui {
+            val l = y.layout
+            val r = y.caretRect(y.text.indexOf("config"))!!
+            val now = SystemClock.uptimeMillis()
+            for (a in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) MotionEvent.obtain(now, now, a, y.compoundPaddingLeft + 20f, r.centerY(), 0).let { y.onTouchEvent(it); it.recycle() }
+            l.height
+        }
+        rest(900)
+        check("the arrow opens it", listOf(true, true), ui { y.rich.summaries(y.text).map { it.open } })
+        shot("35-fold-tapped")
+        ui { act.editor!!.switch(1) }
+        rest(600)
+        ui { act.editor!!.switch(0) }
+        rest(900)
+        check("still open after a look at the source", listOf(true, true), ui { y.rich.summaries(y.text).map { it.open } })
+        check("still nothing rewritten", md, body())
+        for ((i, f) in moe.kirikira.tsuzuru.data.Export.picture(targetContext, ui { act.editor!!.content() }, false).withIndex()) preview("36-fold-exported-$i", android.graphics.BitmapFactory.decodeFile(f.path))
+        ui { act.leave(false) }
     }
 
     private fun sourceTyping() {

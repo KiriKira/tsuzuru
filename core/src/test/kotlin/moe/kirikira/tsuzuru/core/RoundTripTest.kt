@@ -29,6 +29,11 @@ class RoundTripTest {
         "文字 ![](i.png) 文字\n",
         "| a | b |\n|---|--:|\n| 1 | 2 |\n\n$$\nE = mc^2\n$$\n\n行内 \$a+b\$ 花了 \$5 和 \$6\n",
         "<details>\n<summary>s</summary>\n\nhi\n\n</details>\n",
+        "前\n\n<details open class=\"x\">\n  <summary> 配置 &lt;1&gt; &amp; 2 </summary>\n\n```json\n{}\n```\n</details>\n\n后\n",
+        "<details><summary>a</summary>\n\n- 一\n- 二\n\n</details>\n\n<details><summary>b</summary>\n\n> 引\n\n[r]: http://e.com\n\n</details>\n\n- 三\n",
+        "<details>\n<summary>外</summary>\n\n<details>\n<summary>里</summary>\n\n字\n\n</details>\n\n</details>\n",
+        "<details>\n<summary>没有空行</summary>\n文字\n</details>\n\n<details>\n<summary>没有结尾</summary>\n\n文字\n",
+        "<details>\n<summary></summary>\n\n</details>\n\n<details>\n<summary><b>粗</b></summary>\n\n字\n\n</details>\n",
         "[ref]: http://e.com\n\n看 [ref] 和 <https://a.com/x_y> 以及 https://b.com/z\n",
         "硬换行  \n第二行\\\n第三行\n\n***\n\n    indented code\n",
         "- - nested same line\n- # heading in item\n",
@@ -39,6 +44,33 @@ class RoundTripTest {
     @Test fun untouchedSourceIsLossless() = samples.forEach { assertEquals(it, rewrite(it)) }
 
     @Test fun canonicalFormParsesBack() = samples.forEachIndexed { i, s -> canonicalStable("sample $i", s) }
+
+    private fun folds(md: String) = MarkdownParser.parse(md).blocks.map { "${it.kind} ${it.fold} ${if (it.kind.isObject) "" else it.text}".trim() }
+
+    @Test fun detailsAreFolds() {
+        assertEquals(listOf("PARAGRAPH false 前", "SUMMARY true 配置 <1> & 2", "CODE true {}", "PARAGRAPH false 后"), folds(samples.first { it.startsWith("前") }))
+        assertEquals(listOf("SUMMARY true a", "BULLET true 一", "BULLET true 二", "SUMMARY true b", "PARAGRAPH true 引", "RAW true", "BULLET false 三"), folds(samples.first { it.contains("[r]:") }))
+        assertEquals(listOf("RAW false", "SUMMARY true 里", "PARAGRAPH true 字", "RAW false"), folds(samples.first { it.contains("外") }))
+    }
+
+    @Test fun editsAroundAFold() {
+        val md = "前\n\n<details open>\n<summary>s</summary>\n\n*  一\n\n二\n</details>\n\n后\n"
+        val d = MarkdownParser.parse(md)
+        fun write(f: (MutableList<Block>) -> Unit) = MarkdownWriter.write("", d.blocks.toMutableList().also(f), d.tail).md
+        assertEquals(md.replace("s</", "t&amp;</"), write { it[1] = it[1].copy(text = "t&") })
+        assertEquals(md.replace("二\n<", "二!\n\n<"), write { it[3] = it[3].copy(text = "二!") })
+        assertEquals("the last one leaves", md.replace("二\n</details>", "</details>\n\n二"), write { it[3] = it[3].copy(fold = false) })
+        assertEquals("the one after enters", md.replace("二\n</details>\n\n后", "二\n\n后\n\n</details>"), write { it[4] = it[4].copy(fold = true) })
+        assertEquals("without its summary", "前\n\n*  一\n\n二\n\n后\n", write { it.removeAt(1) })
+        assertEquals("nothing after it", "前\n\n<details open>\n<summary>s</summary>\n\n*  一\n\n二\n\n</details>\n", write { it.removeAt(4) })
+        val last = "<details>\n<summary>s</summary>\n\n一\n</details>\n"
+        val e = MarkdownParser.parse(last)
+        assertEquals("something after it", "<details>\n<summary>s</summary>\n\n一\n\n</details>\n\n后\n", MarkdownWriter.write("", e.blocks + Block(Kind.PARAGRAPH, "后"), e.tail).md)
+        assertEquals("all gone", "", MarkdownWriter.write("", emptyList(), e.tail).md)
+        val b = e.blocks[0]
+        assertEquals(20 + 0, CaretMap.toSource(b, "<details>\n<summary>s</summary>", 1))
+        assertEquals(1, CaretMap.toText(b, "<details>\n<summary>s</summary>", 25))
+    }
 
     @Test fun editingOneBlockLeavesTheRestAlone() {
         val md = "Title\n=====\n\n*  odd   bullet\n*  two\n\n__bold__ text\n"

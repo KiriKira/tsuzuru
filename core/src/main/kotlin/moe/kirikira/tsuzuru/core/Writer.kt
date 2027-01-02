@@ -10,27 +10,47 @@ object MarkdownWriter {
         val prints = canonical(blocks)
         val sb = StringBuilder(front)
         val places = ArrayList<Placed>(blocks.size)
+        val fold = folds(blocks)
         for (i in blocks.indices) {
             val b = blocks[i]
             val o = b.origin
             val same = o != null && o.print == prints[i] && o.kind == b.kind
             val prev = blocks.getOrNull(i - 1)
             val po = prev?.origin
-            val prevSame = if (i == 0) o?.index == 0 else po != null && po.print == prints[i - 1] && o != null && po.index == o.index - 1
-            sb.append(if (same && prevSame) o.gap else if (i == 0) lead else gap(prev!!, b))
+            val prevSame = o?.fold == fold[i] && if (i == 0) o.index == 0 else po != null && po.print == prints[i - 1] && po.index == o.index - 1 && po.fold == fold[i - 1]
+            sb.append(if (same && prevSame) o.gap else if (i == 0) lead else if (ends(blocks, fold, i - 1)) "\n\n$CLOSE\n\n" else gap(prev!!, b))
             val s = sb.length
             sb.append(if (same) o.src else prints[i])
             places += Placed(s, sb.length)
         }
         if (blocks.isEmpty()) {
-            if (tail.isNotBlank()) sb.append(tail)
-        } else sb.append(if (tail.isBlank() && tail.isNotEmpty()) tail else "\n")
+            if (tail.isNotBlank() && !tail.contains(CLOSE)) sb.append(tail)
+        } else {
+            // The end of the last fold is part of the tail.
+            val own = tail.lastIndexOf(CLOSE)
+            val rest = if (own < 0) tail else tail.substring(own + CLOSE.length)
+            if (fold.last()) sb.append(if (own < 0) "\n\n$CLOSE" else tail.substring(0, own) + CLOSE)
+            sb.append(if (rest.isBlank() && rest.isNotEmpty()) rest else "\n")
+        }
         return Written(sb.toString(), places)
     }
 
+    private const val CLOSE = "</details>"
+
+    /** Which blocks really are in a fold: one without a summary before it is not. */
+    fun folds(blocks: List<Block>): BooleanArray {
+        var open = false
+        return BooleanArray(blocks.size) { i ->
+            open = blocks[i].kind == Kind.SUMMARY || (open && blocks[i].fold)
+            open
+        }
+    }
+
+    private fun ends(blocks: List<Block>, fold: BooleanArray, i: Int) = fold[i] && (i + 1 == blocks.size || !fold[i + 1] || blocks[i + 1].kind == Kind.SUMMARY)
+
     private fun gap(a: Block, b: Block): String {
         if (b.kind == Kind.IMAGE && a.kind == Kind.IMAGE && b.album) return "\n"
-        val tight = a.quote == b.quote && (
+        val tight = a.quote == b.quote && a.fold == b.fold && (
             (a.kind.isList && b.kind.isList && (a.kind == b.kind || a.indent != b.indent)))
         if (tight) return "\n"
         val q = minOf(a.quote, b.quote)
@@ -41,10 +61,12 @@ object MarkdownWriter {
     fun canonical(blocks: List<Block>): List<String> {
         val widths = ArrayList<Int>()
         var quote = -1
+        var fold = false
         return blocks.map { b ->
-            if (b.quote != quote) {
+            if (b.quote != quote || b.fold != fold) {
                 widths.clear()
                 quote = b.quote
+                fold = b.fold
             }
             val depth = minOf(b.indent, widths.size)
             while (widths.size > depth) widths.removeAt(widths.size - 1)
@@ -72,6 +94,7 @@ object MarkdownWriter {
             while (b.text.contains(fence)) fence += "`"
             "$fence${b.data}\n${b.text}${if (b.text.isEmpty()) "" else "\n"}$fence"
         }
+        Kind.SUMMARY -> "<details${if (b.data.isEmpty()) "" else " " + b.data}>\n<summary>${b.text.replace('\n', ' ').replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")}</summary>"
         Kind.RULE -> "---"
         Kind.IMAGE -> image(b.image!!)
         Kind.TABLE, Kind.MATH, Kind.RAW -> b.data.trim('\n')

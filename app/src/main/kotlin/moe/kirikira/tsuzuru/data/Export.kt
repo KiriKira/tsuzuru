@@ -51,7 +51,7 @@ object Export {
         val fm = FrontMatter(md.substring(0, end))
         val doc = MarkdownParser.parse(md.substring(end))
         val rich = RichText(style, Frame(width, (width * 1.5f).toInt()), Images.export)
-        val text = rich.build(doc.blocks)
+        val text = rich.build(doc.blocks, true)
         // The closing newline would add an empty line.
         if (text.isNotEmpty()) text.delete(text.length - 1, text.length)
         fun paint(size: Float, color: Int, face: android.graphics.Typeface) = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {

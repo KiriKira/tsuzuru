@@ -26,6 +26,9 @@ import kotlin.math.roundToInt
 /** Something drawn in place of one [moe.kirikira.tsuzuru.core.OBJ] character. */
 abstract class ObjectSpan(val style: RichStyle, val frame: Frame) : ReplacementSpan() {
     var margin = 0
+
+    /** In a fold that is closed. */
+    var hidden = false
     protected var w = 0
     protected var h = 0
     protected val room get() = max(1, frame.width - margin)
@@ -40,6 +43,7 @@ abstract class ObjectSpan(val style: RichStyle, val frame: Frame) : ReplacementS
     val drop get() = depth
 
     override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+        if (hidden) return 0
         measure()
         if (fm != null) {
             fm.ascent = -(h - depth)
@@ -51,6 +55,7 @@ abstract class ObjectSpan(val style: RichStyle, val frame: Frame) : ReplacementS
     }
 
     override fun draw(c: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+        if (hidden) return
         val n = c.save()
         c.translate(x, (y - h + depth).toFloat())
         paint(c)
@@ -325,7 +330,7 @@ class RawObject(style: RichStyle, frame: Frame, val source: String) : ObjectSpan
     private val label = when {
         source.contains("<iframe") -> "嵌入内容"
         source.contains("<video") -> "视频"
-        source.contains("<details") -> "折叠内容"
+        source.contains("<details") || source.trim() == "</details>" -> "折叠内容"
         source.startsWith("[^") -> "脚注"
         source.startsWith("<") -> "HTML"
         else -> "Markdown 原文"

@@ -289,6 +289,7 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
     /** The stretch worth drawing. The pane moves it along, so a long article costs no more than a short one. */
     private var windowTop = 0
     private var windowBottom = Int.MAX_VALUE
+    protected val windowSpan get() = if (windowBottom == Int.MAX_VALUE) height else windowBottom - windowTop
 
     fun window(top: Int, bottom: Int) {
         if (top == windowTop && bottom == windowBottom) return
@@ -300,7 +301,13 @@ abstract class BaseEdit(context: Context, var palette: Palette) : EditText(conte
     /** Whether [top] to [bottom] is drawn already. */
     fun covers(top: Int, bottom: Int) = (top >= windowTop || windowTop <= 0) && (bottom <= windowBottom || windowBottom >= height)
 
-    override fun onDraw(c: Canvas) {
+    override fun onDraw(c: Canvas) = paint(c, 0f)
+
+    /** Draws the text [by] pixels lower than it is, as far as the window goes. */
+    protected fun paint(c: Canvas, by: Float) {
+        val windowTop = windowTop - by.toInt()
+        val windowBottom = if (windowBottom == Int.MAX_VALUE) windowBottom else windowBottom - by.toInt()
+        c.translate(0f, by)
         c.clipRect(0, windowTop, width, windowBottom)
         val l = layout
         if (ready && l != null) {

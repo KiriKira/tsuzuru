@@ -3,6 +3,9 @@ package moe.kirikira.tsuzuru.core
 enum class Kind {
     PARAGRAPH, HEADING, BULLET, ORDERED, TASK, CODE,
 
+    /** The line of a `<details>` that always shows. What it opens follows, each block with [Block.fold] set. */
+    SUMMARY,
+
     /** Object blocks: a single [OBJ] character on a line of its own. */
     IMAGE, RULE, TABLE, MATH, RAW;
 
@@ -53,11 +56,13 @@ data class Block(
     val indent: Int = 0,
     val number: Int = 1,
     val checked: Boolean = false,
-    /** Code language, or the verbatim source of TABLE / MATH / RAW. */
+    /** Code language, the verbatim source of TABLE / MATH / RAW, or the attributes of the `<details>` of a SUMMARY. */
     val data: String = "",
     val image: Mark.Image? = null,
     /** Keeps this image on the line right after the previous one, which makes an album. */
     val album: Boolean = false,
+    /** Inside the `<details>` whose SUMMARY comes before; set on the SUMMARY too. */
+    val fold: Boolean = false,
     val origin: Origin? = null,
 ) {
     /** Canonical source without list markers and quote prefixes; cached because saving asks for it constantly. */
@@ -68,6 +73,6 @@ data class Block(
  * Where a block came from. As long as its canonical form still equals [print] the original [src] is
  * written back untouched, so opening and saving a post never reformats what was not edited.
  */
-class Origin(val src: String, val gap: String, val index: Int, val print: String, val kind: Kind)
+class Origin(val src: String, val gap: String, val index: Int, val print: String, val kind: Kind, val fold: Boolean = false)
 
 class RichDoc(val front: String, val blocks: List<Block>, val tail: String)

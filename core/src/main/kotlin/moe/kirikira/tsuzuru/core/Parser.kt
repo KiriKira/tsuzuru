@@ -73,12 +73,43 @@ object MarkdownParser {
         fun run(front: String): RichDoc {
             val root = parser.parse(body)
             val leaves = ArrayList<Leaf>()
-            var n = root.firstChild
-            while (n != null) {
-                top(n, leaves)
-                n = n.next
+            val nodes = ArrayList<Node>()
+            children(root) { nodes += it }
+            var i = 0
+            while (i < nodes.size) {
+                val close = closing(nodes, i)
+                if (close < 0) {
+                    top(nodes[i++], leaves)
+                    continue
+                }
+                val m = detailsRe.matchEntire((nodes[i] as HtmlBlock).literal)!!
+                val (a, b) = range(nodes[i])!!
+                leaves += Leaf(a, b, Block(Kind.SUMMARY, unescape(m.groupValues[2].trim()), data = m.groupValues[1].trim(), fold = true))
+                val inside = leaves.size
+                for (k in i + 1 until close) top(nodes[k], leaves)
+                for (k in inside until leaves.size) leaves[k] = Leaf(leaves[k].first, leaves[k].last, leaves[k].block.copy(fold = true))
+                folds += b + 1 until range(nodes[close])!!.first
+                closers += range(nodes[close])!!.let { it.first..it.second }
+                i = close + 1
             }
             return assemble(front, withGaps(leaves))
+        }
+
+        /** Lines inside each `<details>`, and those that end one, which belong to no block. */
+        private val folds = ArrayList<IntRange>()
+        private val closers = ArrayList<IntRange>()
+
+        /** Which node ends the `<details>` that starts at [i]; -1 if there is none that can be edited as a fold. */
+        private fun closing(nodes: List<Node>, i: Int): Int {
+            val n = nodes[i] as? HtmlBlock ?: return -1
+            if (range(n) == null || !detailsRe.matches(n.literal)) return -1
+            for (k in i + 1 until nodes.size) {
+                val s = (nodes[k] as? HtmlBlock)?.literal ?: continue
+                if (s.trim().equals("</details>", true)) return if (range(nodes[k]) == null) -1 else k
+                // One inside another: the outer one stays as it is written.
+                if (s.contains("<details", true) || s.contains("</details", true)) return -1
+            }
+            return -1
         }
 
         fun top(node: Node, out: MutableList<Leaf>) {
@@ -111,10 +142,14 @@ object MarkdownParser {
             fun fill(until: Int) {
                 var l = next
                 while (l < until) {
+                    if (closers.any { l in it }) {
+                        l++
+                        continue
+                    }
                     if (lines(l, l).any { !it.isWhitespace() && it != '>' }) {
                         var e = l
-                        while (e + 1 < until && lines(e + 1, e + 1).any { !it.isWhitespace() && it != '>' }) e++
-                        out += Leaf(l, e, Block(Kind.RAW, OBJ.toString(), data = lines(l, e)))
+                        while (e + 1 < until && closers.none { e + 1 in it } && lines(e + 1, e + 1).any { !it.isWhitespace() && it != '>' }) e++
+                        out += Leaf(l, e, Block(Kind.RAW, OBJ.toString(), data = lines(l, e), fold = folds.any { l in it }))
                         l = e + 1
                     } else l++
                 }
@@ -137,13 +172,13 @@ object MarkdownParser {
                 val gap = body.substring(pos, s)
                 val album = leaf.block.kind == Kind.IMAGE && blocks.lastOrNull()?.kind == Kind.IMAGE && gap == "\n"
                 val b = leaf.block.copy(album = album)
-                blocks += b.copy(origin = Origin(body.substring(s, e), gap, i, "", b.kind))
+                blocks += b.copy(origin = Origin(body.substring(s, e), gap, i, "", b.kind, b.fold))
                 pos = e
             }
             val prints = MarkdownWriter.canonical(blocks)
             for (i in blocks.indices) {
                 val o = blocks[i].origin!!
-                blocks[i] = blocks[i].copy(origin = Origin(o.src, o.gap, o.index, prints[i], o.kind))
+                blocks[i] = blocks[i].copy(origin = Origin(o.src, o.gap, o.index, prints[i], o.kind, o.fold))
             }
             return RichDoc(front, blocks, body.substring(pos))
         }
@@ -340,6 +375,11 @@ object MarkdownParser {
             sb.append(s, pos, s.length)
         }
     }
+
+    /** `<details>` with nothing but a plain summary before the first blank line. */
+    private val detailsRe = Regex("\\s*<details((?:\\s[^<>]*)?)>\\s*<summary>([^<>\\n]*)</summary>\\s*", RegexOption.IGNORE_CASE)
+
+    private fun unescape(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
 
     private val taskRe = Regex("^\\[([ xX])](?: |$)")
     private val htmlTag = Regex("<(/?)([A-Za-z]+)>")

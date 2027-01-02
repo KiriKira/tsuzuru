@@ -34,11 +34,19 @@ class BlockSpan(
     val album: Boolean = false,
     /** A further line of the block above: code, or a hard line break. */
     val cont: Boolean = false,
+    /** Inside a fold; true for its summary as well. */
+    val fold: Boolean = false,
     var origin: Origin? = null,
 ) : MetricAffectingSpan(), LineHeightSpan, LeadingMarginSpan {
 
     /** The block starting on this line as last read; cleared when any of its lines changes. */
     var cache: Block? = null
+
+    /** Whether this summary shows what follows it. Only a matter of looking, never written down. */
+    var open = false
+
+    /** In a fold that is closed: the line stays in the text and takes up no room. */
+    var hidden = false
 
     /** Space above the line, outside (margin) and inside (padding) its background, and padding below. */
     var marginTop = 0f
@@ -47,8 +55,11 @@ class BlockSpan(
 
     fun with(
         kind: Kind = this.kind, level: Int = this.level, quote: Int = this.quote, indent: Int = this.indent,
-        number: Int = this.number, checked: Boolean = this.checked, data: String = this.data, cont: Boolean = this.cont,
-    ) = BlockSpan(style, kind, level, quote, indent, number, checked, data, false, cont, if (cont) null else origin)
+        number: Int = this.number, checked: Boolean = this.checked, data: String = this.data, cont: Boolean = this.cont, fold: Boolean = this.fold,
+    ) = BlockSpan(style, kind, level, quote, indent, number, checked, data, false, cont, fold, if (cont) null else origin).also {
+        it.open = open
+        it.hidden = hidden && fold
+    }
 
     val isCode get() = kind == Kind.CODE
 
@@ -78,6 +89,7 @@ class BlockSpan(
             else -> 1.2f
         }
         Kind.RULE -> 0f
+        Kind.SUMMARY -> style.size * 1.2f
         Kind.IMAGE -> style.size * 1.6f
         Kind.CODE, Kind.TABLE, Kind.RAW, Kind.MATH -> style.size * 1.2f
         else -> style.size * 1.1f
@@ -88,17 +100,20 @@ class BlockSpan(
             3 -> 0.5f
             else -> 0.4f
         }
+        Kind.SUMMARY -> style.size * .7f
         else -> above
     }
 
     val margin: Int = (
-        (if (quote > 0) style.dp(24f) + (quote - 1) * style.dp(16f) else 0f) +
+        (if (kind == Kind.SUMMARY) style.dp(34f) else if (fold) style.dp(16f) else 0f) +
+            (if (quote > 0) style.dp(24f) + (quote - 1) * style.dp(16f) else 0f) +
             (if (kind.isList) (indent + 1) * style.dp(24f) else indent * style.dp(24f))
         ).roundToInt()
 
     private fun common(p: TextPaint) {
-        p.textSize = textSize
+        p.textSize = if (hidden) .01f else textSize
         when (kind) {
+            Kind.SUMMARY -> p.typeface = Fonts.bodyBold
             Kind.HEADING -> p.typeface = Fonts.head
             Kind.CODE -> p.typeface = Fonts.mono
             else -> if (quote > 0) p.textSkewX = -0.18f
@@ -117,6 +132,14 @@ class BlockSpan(
     }
 
     override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, v: Int, fm: Paint.FontMetricsInt) {
+        if (hidden) {
+            fm.ascent = 0
+            fm.top = 0
+            fm.descent = 0
+            fm.bottom = 0
+            fm.leading = 0
+            return
+        }
         val s = text as Spanned
         // Centre of a Han glyph sits about 0.35em above the baseline.
         var asc = -(lineHeight / 2 + textSize * 0.35f)
@@ -138,12 +161,18 @@ class BlockSpan(
         fm.leading = 0
     }
 
-    override fun getLeadingMargin(first: Boolean) = margin
+    override fun getLeadingMargin(first: Boolean) = if (hidden) 0 else margin
 
     override fun drawLeadingMargin(
         c: Canvas, p: Paint, x: Int, dir: Int, top: Int, baseline: Int, bottom: Int,
         text: CharSequence, start: Int, end: Int, first: Boolean, layout: Layout?,
     ) {
+        if (hidden) return
+        if (kind == Kind.SUMMARY && first) {
+            // Exports lay out everything open; there is nothing to press on paper, and the arrow still says what it is.
+            arrow(c, p, x + style.dp(20f), baseline - textSize * .35f)
+            return
+        }
         if (!first || cont || !kind.isList) return
         val color = p.color
         val st = p.style
@@ -185,6 +214,30 @@ class BlockSpan(
         p.color = color
         p.style = st
         p.textSkewX = skew
+    }
+
+    /** 0 points right, 1 down. */
+    var turn = -1f
+
+    private fun arrow(c: Canvas, p: Paint, x: Float, y: Float) {
+        val color = p.color
+        val st = p.style
+        val w = p.strokeWidth
+        val cap = p.strokeCap
+        p.color = style.palette.textMuted
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = style.dp(1.8f)
+        p.strokeCap = Paint.Cap.ROUND
+        val r = style.dp(4f)
+        val n = c.save()
+        c.rotate(90f * if (turn >= 0) turn else if (open) 1f else 0f, x, y)
+        c.drawLine(x - r * .5f, y - r, x + r * .5f, y, p)
+        c.drawLine(x + r * .5f, y, x - r * .5f, y + r, p)
+        c.restoreToCount(n)
+        p.color = color
+        p.style = st
+        p.strokeWidth = w
+        p.strokeCap = cap
     }
 }
 

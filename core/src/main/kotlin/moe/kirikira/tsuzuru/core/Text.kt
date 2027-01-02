@@ -123,6 +123,7 @@ object CaretMap {
     private fun body(block: Block, src: String): Int = when (block.kind) {
         Kind.CODE -> src.indexOf('\n') + 1
         Kind.HEADING -> src.indexOfFirst { it != '#' && it != ' ' && it != '>' }.coerceAtLeast(0)
+        Kind.SUMMARY -> src.indexOf("<summary>", ignoreCase = true).let { if (it < 0) 0 else it + 9 }
         Kind.BULLET, Kind.ORDERED, Kind.TASK ->
             Regex("^[\\s>]*(?:[-*+]|\\d+[.)])\\s*(?:\\[[ xX]]\\s*)?").find(src)?.range?.let { it.last + 1 } ?: 0
         else -> 0

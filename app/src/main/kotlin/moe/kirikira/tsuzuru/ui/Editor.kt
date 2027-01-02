@@ -1058,6 +1058,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
 
     fun jump(at: Int) {
         val o = toView(active, at)
+        if (active === rich) rich.reveal(o)
         active.setSelection(o)
         val r = active.caretRect(o) ?: return
         pane.glide((r.top + (active.parent as View).top - pane.coverTop - dp(40)).toInt().coerceAtLeast(0), true)
@@ -1270,8 +1271,10 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         val at = t.indexOf("{|}")
         t = t.replace("{|}", "")
         if (active === source) source.insert(t, if (at < 0) t.length else at)
-        else if (t.contains('\n')) pasteMarkdown(t)
-        else {
+        else if (t.contains('\n')) {
+            val b = MarkdownParser.parse(t).blocks.map { it.copy(origin = null) }
+            if (b.firstOrNull()?.kind == Kind.SUMMARY && b.count { it.kind == Kind.SUMMARY } == 1) rich.insertFold(b) else pasteMarkdown(t)
+        } else {
             val s = min(rich.selectionStart, rich.selectionEnd)
             rich.text.replace(s, max(rich.selectionStart, rich.selectionEnd), t)
             rich.setSelection(s + if (at < 0) t.length else at)
@@ -1376,6 +1379,7 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
     }
 
     private fun jumpTo(o: Int) {
+        if (active === rich) rich.reveal(o)
         val r = active.caretRect(o) ?: return
         val y = r.top + (active.parent as View).top
         pane.glide((y - pane.coverTop - (pane.height - pane.coverTop - pane.coverBottom) * .3f).toInt().coerceAtLeast(0), true)
