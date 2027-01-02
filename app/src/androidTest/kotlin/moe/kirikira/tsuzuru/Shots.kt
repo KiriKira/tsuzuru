@@ -919,12 +919,12 @@ class Shots : Instrumentation() {
             ui { e.requestFocus() }
             press("writes", tools().first { ui { called(it) } == button })
             rest(300)
-            if (button != "折叠") ui { e.text.insert(e.selectionEnd, "*".takeIf { mode == 1 } ?: "x") }
+            if (button != "折叠") ui { e.text.insert(e.selectionEnd, "x") }
             if (button == "折叠") shot("90-details-$mode")
             return body().also { ui { act.leave(false) } }
         }
         for (mode in 0..1) {
-            val x = if (mode == 1) "*" else "x"
+            val x = "x"
             check("date, $mode", java.time.LocalDate.now().toString() + x, write("日期", mode))
             check("time, $mode", true, write("时间", mode).matches(Regex("\\d\\d:\\d\\d.")))
             check("brackets, $mode", "「$x」", write("「」", mode))
