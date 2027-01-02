@@ -302,9 +302,16 @@ class Editor(private val act: MainActivity, private val host: Host, info: DocInf
         settleAt()
         true
     }
-    private val letGo = Runnable {
-        hold = null
-        viewTreeObserver.removeOnPreDrawListener(keepPlace)
+    private val letGo = object : Runnable {
+        override fun run() {
+            // After a slow first frame this comes due before the layout that pictures asked for meanwhile.
+            if (isLayoutRequested || pane.edit.isLayoutRequested) {
+                postDelayed(this, 100)
+                return
+            }
+            hold = null
+            viewTreeObserver.removeOnPreDrawListener(keepPlace)
+        }
     }
 
     /**

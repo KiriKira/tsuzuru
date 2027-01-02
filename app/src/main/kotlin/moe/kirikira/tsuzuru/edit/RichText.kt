@@ -371,6 +371,7 @@ class RichText(val style: RichStyle, val frame: Frame, val loader: Images.Loader
                 c.drawRoundRect(0f, foldTop, width.toFloat(), bottom, style.dp(2f), style.dp(2f), paint)
                 paint.color = style.palette.faint
                 c.drawRect(0f, foldTop, style.dp(4f), bottom, paint)
+                b.arrow(c, paint, style.dp(20f), layout.getLineBaseline(layout.getLineForOffset(s)) - b.textSize * .35f)
             }
             if (b != null && !b.hidden && (b.quote > 0 || b.isCode)) {
                 val inFold = if (b.fold) style.dp(16f) else 0f

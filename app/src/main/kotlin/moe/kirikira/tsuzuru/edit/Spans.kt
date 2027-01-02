@@ -168,11 +168,6 @@ class BlockSpan(
         text: CharSequence, start: Int, end: Int, first: Boolean, layout: Layout?,
     ) {
         if (hidden) return
-        if (kind == Kind.SUMMARY && first) {
-            // Exports lay out everything open; there is nothing to press on paper, and the arrow still says what it is.
-            arrow(c, p, x + style.dp(20f), baseline - textSize * .35f)
-            return
-        }
         if (!first || cont || !kind.isList) return
         val color = p.color
         val st = p.style
@@ -216,10 +211,11 @@ class BlockSpan(
         p.textSkewX = skew
     }
 
-    /** 0 points right, 1 down. */
+    /** How far the arrow of a summary has turned while it moves, 0 to 1. */
     var turn = -1f
 
-    private fun arrow(c: Canvas, p: Paint, x: Float, y: Float) {
+    /** Right when closed, down when open. Not drawn with the text, which the system keeps and would not turn. */
+    fun arrow(c: Canvas, p: Paint, x: Float, y: Float) {
         val color = p.color
         val st = p.style
         val w = p.strokeWidth
